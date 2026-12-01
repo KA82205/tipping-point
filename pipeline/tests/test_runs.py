@@ -86,11 +86,16 @@ def test_every_different_nowcast_is_kept_once():
 
 
 def test_a_whole_run_stops_when_nothing_is_new():
-    """The script itself, run three times in a scratch copy on the feeds saved in pipeline/cache: the first run goes
-    through, the second finds nothing new and stops before the models, and after a poll is taken out of the feed the
-    third goes through again and says what was new."""
+    """The script itself, run in a scratch copy on the feeds saved in pipeline/cache. The first run goes through and the
+    second finds nothing new and stops before the models. Taking out a poll the average never counts changes nothing.
+    Taking out the newest poll the published average counts, from every feed that carries it, is new; so is a new
+    pollster's poll of all adults. Each time the run goes through and says the approval polls are what was new, and the
+    run after it finds nothing new again. The polls are picked from what the run itself published, not from one feed,
+    because the average merges two feeds: a poll in one is often in the other too, or already replaced by the same
+    pollster's later poll there, and then taking it out of one feed changes nothing."""
     import shutil
     import subprocess
+    import approval
     scratch = tempfile.mkdtemp()
     for part in ("pipeline", "docs"):
         shutil.copytree(os.path.join(ROOT, part), os.path.join(scratch, part), ignore=shutil.ignore_patterns("node_modules", "__pycache__", "log", "record"))
@@ -106,19 +111,50 @@ def test_a_whole_run_stops_when_nothing_is_new():
         assert r.returncode == 0, r.stderr[-800:]
         return r.stdout
     made = lambda: open(os.path.join(scratch, "docs", "nowcast.js")).read()
+    published = lambda: json.loads(made()[made().index("{"):made().rindex("}") + 1])["approval"]
+    vh_feed, pr_feed = os.path.join(feeds, "votehub.json"), os.path.join(feeds, "pollresults.json")
+    def rerun_for_approval(out):
+        """The run went through and named the approval polls as new."""
+        line = out.split("New since the published Nowcast: ")[1].splitlines()[0] if "New since the published Nowcast: " in out else ""
+        return "approval polls" in line and "Dem win" in out
     first = run(); after_first = made()
     assert "Nothing new" not in first and "Dem win" in first
     second = run()
     assert "Nothing new since the published Nowcast was made" in second and "Dem win" not in second and made() == after_first
-    feed = os.path.join(feeds, "votehub.json"); polls = json.load(open(feed))
-    old = min(polls["polls"], key=lambda p: p["end_date"])
-    json.dump({"polls": [p for p in polls["polls"] if p is not old]}, open(feed, "w"))
-    assert "Nothing new" in run()                                                  # a poll from long before the window is not an input: taking it out changes nothing
-    newest = max((p for p in polls["polls"] if p.get("population") == "a"), key=lambda p: p["end_date"])
-    json.dump({"polls": [p for p in polls["polls"] if p is not newest]}, open(feed, "w"))      # the newest poll of all adults is gone from the feed
+
+    # A poll the average never counts (partisan or internal) is not an input: taking it out of the feed changes nothing.
+    polls = json.load(open(vh_feed))
+    ignored = min((p for p in polls["polls"] if p.get("partisan") or p.get("internal")), key=lambda p: p["end_date"])
+    json.dump({"polls": [p for p in polls["polls"] if p is not ignored]}, open(vh_feed, "w"))
+    assert "Nothing new" in run() and made() == after_first
+
+    # The newest poll the published average counts, taken out of both feeds under whatever name and group each lists it.
+    gone = max(published()["polls"], key=lambda p: p["date"])
+    ap, dis = gone.get("reported") or (gone["approve"], gone["disapprove"])
+    it = {"pollster": gone["pollster"], "end_date": gone["date"], "population": gone.get("population"), "sample_size": gone.get("n"),
+          "answers": [{"choice": "Approve", "pct": ap}, {"choice": "Disapprove", "pct": dis}]}
+    same = lambda p: not p.get("state") and (approval._same_poll(p, it) or (  # noqa: E731
+        approval.pollster_key(p.get("pollster")) == approval.pollster_key(it["pollster"]) and approval._iso(p.get("end_date")) == it["end_date"]))
+    polls = json.load(open(vh_feed)); results = json.load(open(pr_feed))
+    json.dump({"polls": [p for p in polls["polls"] if not same(p)]}, open(vh_feed, "w"))
+    json.dump(dict(results, results=[r for r in results["results"] if not any(same(p) for p in approval._normalize_pollresults(r))]), open(pr_feed, "w"))
     third = run()
-    assert "New since the published Nowcast: " in third and "approval polls" in third.split("New since the published Nowcast: ")[1].splitlines()[0] and "Dem win" in third, third[-600:]
+    assert rerun_for_approval(third), third[-600:]
+    assert not any(p["pollster"] == gone["pollster"] and p["date"] == gone["date"] for p in published()["polls"])
     assert "Nothing new" in run()                                                  # and once that is published, nothing is new again
+
+    # A genuinely new poll: a new pollster's poll of all adults, ending on the last day of the window the average uses.
+    last = published()["window"][1]
+    polls = json.load(open(vh_feed))
+    model = next(p for p in polls["polls"] if p.get("population") == "a" and not (p.get("partisan") or p.get("internal")))
+    fresh = dict(model, id="regression-test-poll", pollster="Regression Test Polling", sponsors=[], population="a", sample_size=1500,
+                 start_date=(dt.date.fromisoformat(last) - dt.timedelta(days=2)).isoformat(), end_date=last, created_at=last + "T12:00:00Z",
+                 url="https://example.org/regression-test-poll", answers=[{"choice": "Approve", "pct": 20.0}, {"choice": "Disapprove", "pct": 76.0}])
+    json.dump({"polls": polls["polls"] + [fresh]}, open(vh_feed, "w"))
+    fourth = run()
+    assert rerun_for_approval(fourth), fourth[-600:]
+    assert any(p["pollster"] == "Regression Test Polling" and p["date"] == last for p in published()["polls"]), published()["polls"][:3]
+    assert "Nothing new" in run()
     shutil.rmtree(scratch, ignore_errors=True)
 
 
