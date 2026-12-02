@@ -259,7 +259,8 @@ def national_average(polls, start, end, half_life_days=14.0, populations=None, p
     populations: when given, only polls of those groups count, e.g. ["a"] for polls of all adults,
     the group the paper's approval figures describe ("rv" registered voters, "lv" likely voters).
     pooled: every poll in the window counts, each by its sample size and nothing else, the way the paper
-    pools every survey answer from June and July. Used once the model is on the paper's window.
+    pools every survey answer from June and July. Used every day since December 2, 2026 (approval.nowcast_pooled),
+    over the last 60 days and then on the paper's window.
     gaps: from population_gaps. When given, polls of voters count too, on an all-adults basis: each voter figure has
     its group's gap taken off, and what the poll reported is kept under "reported". A poll counts by its all-adults
     figures when it reports them, then by registered voters, then likely voters. A group with no gap is left out."""

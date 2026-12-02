@@ -446,7 +446,7 @@ def june_series(cfg, national_polls, today, rule):
     while d <= min(today, dt.date(year, 6, 30)):
         r = approval_basis(cfg, national_polls, d) if rule["kind"] == "adjusted" else rule
         try:
-            a = approval_average(r, national_polls, d - dt.timedelta(days=trailing), d)
+            a = approval_average(r, national_polls, d - dt.timedelta(days=trailing), d, pooled=cfg["approval"].get("nowcast_pooled", False))
             out.append({"d": d.isoformat(), "a": round(a["approve"], 1), "dis": round(a["disapprove"], 1)})
         except RuntimeError:
             pass
@@ -518,8 +518,9 @@ def live_only(cfg, results, today, fx, final):
     w_lo, w_hi = today - dt.timedelta(days=cfg["approval"]["nowcast_window_days"]), today
     rule = approval_basis(cfg, national_polls, w_hi)
     was = read_live()
+    pooled = cfg["approval"].get("nowcast_pooled", False)
     try:
-        nat = approval_average(rule, national_polls, w_lo, w_hi)
+        nat = approval_average(rule, national_polls, w_lo, w_hi, pooled=pooled)
     except RuntimeError as e:          # no approval poll in the last month: the last average read stands
         if not was:
             print(f"WARNING: the live feed was not written ({e})")
@@ -537,7 +538,7 @@ def live_only(cfg, results, today, fx, final):
     standing = candidates.primary_standing(pres_raw, today - dt.timedelta(days=cc.get("primary_window_days", 120)), today, approval._iso)
     registry = candidates.merge_registry(registry, standing, fetch=wiki, min_pct=cc.get("primary_min_pct", 3), exclude=[cfg["election"]["incumbent_president"]])
     academic = {"fixed": True, "since": final.get("published"), "updated": final.get("updated"), "sources": final.get("sources")}
-    feed = live_feed(cfg, today, national_polls, rule, nat, (w_lo, w_hi), "nowcast", False, pres_raw, pres_stale, registry, tickets,
+    feed = live_feed(cfg, today, national_polls, rule, nat, (w_lo, w_hi), "nowcast", pooled, pres_raw, pres_stale, registry, tickets,
                      detected.get("sitting_vp") or (was or {}).get("sitting_vp"), wiki, academic)
     changed = write_live(feed, degraded)
     print(f"The live feed: {len(feed['h2h']['polls'])} head-to-head polls through {today}, approval {feed['approval']['approve']:.1f}%, "
@@ -695,28 +696,30 @@ def main():
         if have < need:
             official_wait = {"pollsters": have, "needed": need}
             w_lo, w_hi, mode = today - dt.timedelta(days=trailing), today, "nowcast"
-    # On the paper's window (June 1 - July 30, 2028) every poll in it counts, by its sample size alone: the paper
-    # pools every survey answer from June and July. Before that, the daily Nowcast takes each pollster's latest
-    # poll from the last 30 days and lets newer polls count more.
-    pooled = mode == "official"
+    # Every day the average follows the paper's own rule: every poll in the window counts once, by its sample size alone,
+    # as the paper pools every survey answer from June and July. Before the paper's window opens, the window is the last
+    # nowcast_window_days (60, the paper's own length); on it, June 1 - July 30, 2028 (config: approval.nowcast_pooled).
+    pooled = mode == "official" or cfg["approval"].get("nowcast_pooled", False)
     nat = approval_average(rule, national_polls, w_lo, w_hi, pooled=pooled)
     # For the site's "latest data" page only: the average from every pollster, with polls of voters adjusted to all
-    # adults and as reported, to set beside the one the models read.
+    # adults and as reported, to set beside the one the models read. It is worked out the way poll trackers work theirs
+    # out, each pollster's latest poll from the last display_window_days, newer polls counting more, whatever the model does.
     nat_all = nat_adj = None
+    d_lo = w_hi - dt.timedelta(days=cfg["approval"].get("display_window_days", 30))
     if rule["kind"] != "groups" or rule["populations"]:
         try:
-            nat_all = approval.every_poll_average(national_polls, w_lo, w_hi, pooled=pooled)
+            nat_all = approval.every_poll_average(national_polls, d_lo, w_hi)
             g = approval.population_gaps(national_polls, w_hi, cfg["approval"].get("population_gap_days", 365), cfg["approval"].get("population_gap_min_polls", 20))
-            nat_adj = approval.national_average(national_polls, w_lo, w_hi, pooled=pooled, gaps=g) if g["rv"] else None
+            nat_adj = approval.national_average(national_polls, d_lo, w_hi, gaps=g) if g["rv"] else None
         except RuntimeError:
             pass
-    # For the site's "latest data" page only: the approval average as it stood each week of the term, as a
-    # trailing 30-day average. The models read only today's value.
+    # For the site's "latest data" page only: the model's approval figure as it would have stood each week of the term,
+    # worked out the way it is worked out today. The models read only today's value.
     appr_trend, span = [], trailing
     t_day = dt.date.fromisoformat(cfg["election"]["term_start_month"] + "-01") + dt.timedelta(days=span)
     while t_day < w_hi:
         try:
-            a_t = approval_average(rule, national_polls, t_day - dt.timedelta(days=span), t_day)
+            a_t = approval_average(rule, national_polls, t_day - dt.timedelta(days=span), t_day, pooled=cfg["approval"].get("nowcast_pooled", False))
             appr_trend.append({"d": t_day.isoformat(), "a": round(a_t["approve"], 1), "dis": round(a_t["disapprove"], 1)})
         except RuntimeError:
             pass
@@ -834,14 +837,14 @@ def main():
         "fixture_run": bool(fx),
         "approval": {"approve": round(nat["approve"], 1), "disapprove": round(nat["disapprove"], 1),
                      "window": [w_lo.isoformat(), w_hi.isoformat()], "pollsters": nat["pollsters"],
-                     "polls": nat["polls"][:25], "trend": appr_trend, "official_wait": official_wait, "state_source": cfg["approval"]["state_source"],
+                     "polls": nat["polls"][:25], "trend": appr_trend, "trend_days": span, "official_wait": official_wait, "state_source": cfg["approval"]["state_source"],
                      "populations": rule.get("populations"), "pooled": pooled, "basis": cfg["approval"].get("national_basis"),
                      "sources": nat.get("sources"), "fallback": nat.get("fallback"), "paper_sources": rule.get("sources"),
                      "gaps": gaps_brief(rule.get("gaps")),
                      "all_polls": nat_all and {"approve": round(nat_all["approve"], 1), "disapprove": round(nat_all["disapprove"], 1),
-                                               "pollsters": nat_all["pollsters"]},
+                                               "pollsters": nat_all["pollsters"], "window": [d_lo.isoformat(), w_hi.isoformat()]},
                      "all_adjusted": nat_adj and {"approve": round(nat_adj["approve"], 1), "disapprove": round(nat_adj["disapprove"], 1),
-                                                  "pollsters": nat_adj["pollsters"]},
+                                                  "pollsters": nat_adj["pollsters"], "window": [d_lo.isoformat(), w_hi.isoformat()]},
                      "state_data": state_info, "state_polls_used": state_used},
         "economy": {"through": econ_last, "source": econ_info.get("source", "FRED"), "delta": cfg["economy"]["delta"], **econ_summary(econ_raw, econ_last)},
         "tickets": tickets,

@@ -497,7 +497,7 @@
   // Changes of method inside the day-by-day series: on these days the Nowcast can move because of how it is worked
   // out, not because of the race. Each is marked on the chart's date line and explained under it.
   const METHOD_CHANGES = [
-    ['2026-12-02', 'the approval average follows the surveys the paper\'s own figures come from', 'The approval average now takes the surveys the paper\'s own approval figures come from (YouGov, Verasight, AP-NORC and Gallup), each by its figures for all adults, so that it follows what the authors\' forecast will rest on. Until then it counted every poll of all adults, which had come to rest on four or five pollsters that read lower for Trump than those surveys; for a few hours that night it counted every pollster, with polls of voters adjusted to all adults, which read higher. The change moved the Nowcast toward the Republican.'],
+    ['2026-12-02', 'the approval average follows the surveys the paper\'s own figures come from, pooled as the paper pools them', 'The approval average now takes the surveys the paper\'s own approval figures come from (YouGov, Verasight, AP-NORC and Gallup), each by its figures for all adults, so that it follows what the authors\' forecast will rest on. Until then it counted every poll of all adults, which had come to rest on four or five pollsters that read lower for Trump than those surveys; for a few hours that night it counted every pollster, with polls of voters adjusted to all adults, which read higher. The same day it began pooling them as the paper pools its own window: every poll of the last 60 days, the length of the paper\'s window, counts once, by its sample size. Before, each survey\'s latest poll from the last 30 days counted, newer polls counting more, so one poll could carry most of the figure. Together the changes moved the Nowcast toward the Republican.'],
   ];
   function trendChart(el, noteEl, H) {
     if (!el) return;
@@ -949,6 +949,7 @@
   // since the run before. Reads the payload and the daily history only; it runs no simulation of its own.
   const etTime = iso => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
   const shortDay = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const spanDays = w => w && w.length === 2 ? Math.round((Date.parse(w[1] + 'T12:00:00Z') - Date.parse(w[0] + 'T12:00:00Z')) / 864e5) : 60;
   const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5);
   const marginOf = share => { const m = 2 * (share - 50); return Math.abs(m) < 0.05 ? 'Even' : (m > 0 ? 'D+' : 'R+') + Math.abs(m).toFixed(1); };
   const linkOr = (url, html) => url && /^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${html}</a>` : html;
@@ -998,7 +999,7 @@
   function approvalWhy(A) {
     const why = 'The model\'s figure is for all adults, not just voters, because the approval model was built on approval among all adults: the paper\'s own figures cover everyone 18 and over, and its equation turns that approval into votes.';
     const other = ' The polls model is not affected: it reads head-to-head polls, which are of voters.';
-    if (A.basis === 'paper') return why + ` It comes from the surveys the paper's own figures come from, ${inWords(A.paper_sources)}, each by its figures for all adults, so that the Nowcast follows what the authors' forecast will rest on${A.fallback ? '. Fewer than two of them have polled in the last 30 days, so for now every poll of all adults counts' : ''}. The average of every poll has read about 3 points higher on Trump's approval than these surveys since mid-2025: partly because most polls ask registered or likely voters, who rate him better than all adults do, and partly because pollsters differ.` + other;
+    if (A.basis === 'paper') return why + ` It comes from the surveys the paper's own figures come from, ${inWords(A.paper_sources)}, each by its figures for all adults, so that the Nowcast follows what the authors' forecast will rest on${A.fallback ? '. Fewer than two of them have a poll in the window, so for now every poll of all adults counts' : ''}. ${A.pooled ? `Every poll in the window counts once, by its sample size alone, as the paper pools its own window, so no single poll carries the figure.` : ''} The average of every poll has read about 3 points higher on Trump's approval than these surveys since mid-2025: partly because most polls ask registered or likely voters, who rate him better than all adults do, and partly because pollsters differ.` + other;
     const g = A.gaps && A.gaps.rv, l = A.gaps && A.gaps.lv, pt = v => Math.abs(v).toFixed(1);
     if (!g) return why + ' Only polls of all adults count.' + other;
     const net = g.approve - g.disapprove;
@@ -1070,13 +1071,15 @@
     const trend = (A.trend || []).filter(t => t.a && t.dis);
     const all = A.all_polls;
     const within = A.pooled ? `conducted ${shortDay(A.window[0])} to ${shortDay(A.window[1])}` : `finished ${shortDay(A.window[0])} to ${shortDay(A.window[1])}`;
+    const allWithin = all && all.window ? `finished ${shortDay(all.window[0])} to ${shortDay(all.window[1])}, each pollster's latest, newer polls counting more` : within;
+    const days = A.trend_days || spanDays(A.window);
     box('dc-appr').innerHTML = `<div class="dc-head"><div><h2 id="dc-appr-h">Trump's approval</h2>
         <p class="small">Two figures: the average of every approval poll, like the one poll trackers show, given here for reference; and the model's, the figure the approval model reads.</p></div></div>
       ${PUB.enns ? `<p class="note">The approval and fundamentals half is now ${pubName('enns', true)}. These polls are listed for the record and no longer move ${window.FORECAST ? 'the forecast' : 'the Nowcast'}.</p>` : ''}
       <div class="appr-two">
         ${all ? `<div class="appr-fig"><h3>Trump's approval</h3>
           <div class="dc-big"><span><b>${fmt(all.approve)}</b> approve</span><span><b>${fmt(all.disapprove)}</b> disapprove</span></div>
-          <p class="small">Every approval poll from ${all.pollsters} pollsters ${within}, whether of all adults, registered voters or likely voters, as it was asked: the kind of average poll trackers such as Silver Bulletin and FiftyPlusOne show (they also adjust for each pollster's lean, so theirs differ a little). For reference only; the model does not read it.</p></div>` : ''}
+          <p class="small">Every approval poll from ${all.pollsters} pollsters ${allWithin}, whether of all adults, registered voters or likely voters, as it was asked: the kind of average poll trackers such as Silver Bulletin and FiftyPlusOne show (they also adjust for each pollster's lean, so theirs differ a little). For reference only; the model does not read it.</p></div>` : ''}
         <div class="appr-fig model"><h3>Trump's model approval</h3>
           <div class="dc-big"><span><b id="appr-big-a">${fmt(A.approve)}</b> approve</span><span><b id="appr-big-d">${fmt(A.disapprove)}</b> disapprove</span></div>
           <p class="small">All adults, ${A.basis === 'paper' && !A.fallback ? `from ${inWords(A.sources)}, surveys the paper uses` : 'from every poll of all adults'}: ${A.pooled ? `every poll ${within}, each counted by its sample size, as the paper pools them` : `the latest poll from each, ${within}, newer and larger polls counting more`}. This is the figure the approval model reads.</p></div>
@@ -1088,8 +1091,8 @@
       <p class="foot">The model's figure is the national one.${A.basis === 'paper' ? '' : A.all_polls && A.gaps ? ` Counting every poll as it was asked, voters' polls without the adjustment, the average would be ${fmt(A.all_polls.approve)} approve and ${fmt(A.all_polls.disapprove)} disapprove.` : A.all_polls ? ` Polls of registered or likely voters only are left out; with them the average would be ${fmt(A.all_polls.approve)} approve.` : ''} Each state sits above or below it by ${gapSize(A.state_data) === 'half' ? 'half ' : gapSize(A.state_data) ? gapSize(A.state_data) + ' of ' : ''}its gap in ${A.state_data && A.state_data.name ? esc(A.state_data.name) + "'s" : 'a'} state-by-state tracker${A.state_data && A.state_data.as_of ? ' on ' + niceDate(A.state_data.as_of) : ''}${gapSize(A.state_data) ? ' (the model was built on state figures that sit closer together)' : ''}; the gaps are refreshed by hand, not daily. ${A.official_wait ? `The model moves to polls finished June 1 to July 30, 2028, the paper's window, once ${A.official_wait.needed} of the paper's surveys have one in it (${A.official_wait.pollsters} so far).` : N.mode === 'official' ? 'The model now uses polls finished June 1 to July 30, 2028, as the paper does.' : 'From June 2028 the model uses polls finished June 1 to July 30, 2028, as the paper does, once two of the paper\'s surveys have one in that window.'}</p>`;
     if (trend.length > 2) lineChart(box('appr-chart'), box('appr-read'), trend,
       [{ key: 'dis', color: '#94a1b5', label: 'Disapprove' }, { key: 'a', color: '#f2a65e', label: 'Approve' }],
-      { label: `Trump's model approval, a 30-day average each week since ${trend[0].d}: now ${fmt(A.approve)} approve, ${fmt(A.disapprove)} disapprove`,
-        text: (t, isLast) => isLast ? 'The model\'s figure today (30-day average). Move over the chart to see any week.' : `The model's figure, week of ${niceDate(t.d)} (30-day average)`,
+      { label: `Trump's model approval, a ${days}-day average each week since ${trend[0].d}: now ${fmt(A.approve)} approve, ${fmt(A.disapprove)} disapprove`,
+        text: (t, isLast) => isLast ? `The model's figure today (${days}-day average). Move over the chart to see any week.` : `The model's figure, week of ${niceDate(t.d)} (${days}-day average)`,
         // The large figures follow the pointer, and return to today's when it leaves the chart.
         onPick: t => { box('appr-big-a').textContent = fmt(t.a); box('appr-big-d').textContent = fmt(t.dis); } });
 
@@ -1143,7 +1146,7 @@
     box('dc-next').innerHTML = `<div class="dc-head"><div><h2 id="dc-next-h">What changes next</h2>
         <p class="small">${window.FORECAST ? 'The days when the inputs switched.' : 'Days when the inputs switch, so the Nowcast can move more than usual.'}</p></div></div>
       ${next.length ? '' : '<p class="small">Nothing more changes: the final forecast is published.</p>'}
-      ${wait ? `<p class="note">The approval model moves to polls conducted June 1 to July 30, 2028 once ${wait.needed} pollsters have a poll in that window. So far ${wait.pollsters} ${wait.pollsters === 1 ? 'has' : 'have'}, so it still uses the last 30 days.</p>` : ''}
+      ${wait ? `<p class="note">The approval model moves to polls conducted June 1 to July 30, 2028 once ${wait.needed} pollsters have a poll in that window. So far ${wait.pollsters} ${wait.pollsters === 1 ? 'has' : 'have'}, so it still uses the last ${spanDays(A.window)} days.</p>` : ''}
       <ul class="dc-next">${next.map(e => `<li><span class="days"><b class="num">${e.left}</b>${e.left === 1 ? 'day' : 'days'}</span><span><b>${esc(e.short)}, ${niceDate(e.d)}</b>${esc(e.long)}</span></li>`).join('')}</ul>`;
 
     // ---- daily log ----

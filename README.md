@@ -38,7 +38,7 @@ conducted.
 |---|---|
 | Until November 7, 2027 | Long-range model: head-to-head polls conducted in the last 180 days |
 | November 7, 2027 | Long-range model fixed on polls conducted in October 2027, as DeSart does (`pipeline/frozen/desart_2028.json`). When DeSart publishes his own 2028 forecast, his state forecasts replace this run |
-| Until June 1, 2028 | Approval model: approval polls from the last 30 days, latest economic month |
+| Until June 1, 2028 | Approval model: approval polls from the last 60 days, pooled as the paper pools its window, latest economic month |
 | June 2028 | Approval model switches to polls conducted June 1 to July 30, 2028, once two of the paper's surveys have a poll in that window; economy through June |
 | August 6, 2028 | The site's own runs are frozen (`pipeline/frozen/forecast_2028.json`, `docs/forecast.js`) and the updates stop. The forecast is posted with whatever the authors have published by then |
 
@@ -188,11 +188,13 @@ every pollster with polls of voters adjusted to all adults (`national_basis` `"a
 `population_gaps`), and then the paper's sources. The Latest data page still shows the every-pollster
 figures for comparison. The daily history restarted on November 20 (`pipeline/history.json`; the
 earlier days are in `pipeline/history_v4.json`) and goes on through the December 2 change, which is
-marked on the site's chart. Until June 2028 the average takes each pollster's latest poll from the
-last 30 days, newer polls counting more. On the paper's window (June 1 to July 30, 2028) every poll
-of those surveys in the window counts by its sample size alone, as the paper pools every survey
-answer from June and July. The Nowcast moves to that window once two of the surveys have a poll in
-it (`approval.official_min_pollsters`).
+marked on the site's chart. Every day the average pools every poll of those surveys from the last 60
+days, the length of the paper's window, each by its sample size alone, as the paper pools every
+survey answer from June and July (`approval.nowcast_window_days`, `approval.nowcast_pooled`); until
+December 2, 2026 it took each pollster's latest poll from the last 30 days, newer polls counting
+more. The Nowcast moves to the paper's own window (June 1 to July 30, 2028) once two of the surveys
+have a poll in it (`approval.official_min_pollsters`). The Latest data page's reference figure,
+every poll as asked, is still each pollster's latest from the last 30 days (`display_window_days`).
 
 **Approval baseline.** The model reads approval minus a baseline that the authors re-choose before
 each forecast: the value that best fits the earlier elections. Their file uses 44 for 2024; with

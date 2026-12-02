@@ -138,9 +138,21 @@ def describe_changes(prev, cur):
     # How polls of voters are read (config: approval.national_basis). A change there moves many polls in or out at once.
     voters = lambda n: ("paper" if n["approval"].get("basis") == "paper" else "converted" if n["approval"].get("gaps")  # noqa: E731
                         else "left out" if n["approval"].get("populations") == ["a"] else "as reported")
+    # How the polls in the window are weighed (config: approval.nowcast_pooled, nowcast_window_days), outside the paper's window.
+    def span(n):
+        w = n["approval"].get("window") or []
+        try:
+            return (dt.date.fromisoformat(w[1]) - dt.date.fromisoformat(w[0])).days
+        except (IndexError, TypeError, ValueError):
+            return None
+    pooling = lambda n: (bool(n["approval"].get("pooled")), span(n))  # noqa: E731
     if voters(a) != voters(b):
         how = {"paper": "follows the surveys the paper's own figures come from", "converted": "counts polls of voters, put on an all-adults basis",
                "left out": "counts only polls of all adults", "as reported": "counts every poll as reported"}[voters(b)]
+        out.append(f"Change of method: the approval average now {how}: {_pct(lb)} approve (was {_pct(la)}).")
+    elif a.get("mode") != "official" and b.get("mode") != "official" and pooling(a) != pooling(b):
+        how = (f"counts every poll of the last {span(b)} days once, by its sample size alone, as the paper pools its own window" if b["approval"].get("pooled")
+               else f"takes each pollster's latest poll from the last {span(b)} days, newer polls counting more")
         out.append(f"Change of method: the approval average now {how}: {_pct(lb)} approve (was {_pct(la)}).")
     elif came or went or la != lb:
         level = f"{_pct(lb)} approve (was {_pct(la)})" if la != lb else f"still {_pct(lb)} approve"
