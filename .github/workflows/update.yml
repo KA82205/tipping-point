@@ -125,9 +125,22 @@ jobs:
           fi
 
       # The site is deployed when there is something new to show: a new Nowcast, or a run started by hand or by a push.
+      # And when the site is behind the repository: a deployment that did not go through would otherwise leave it behind
+      # until the next new Nowcast, so every run compares the live feed the site serves with the repository's own.
       - name: Is there anything to deploy?
         id: decide
-        run: echo "deploy=${{ steps.save.outputs.pushed == 'true' || (github.event_name != 'schedule' && github.event_name != 'repository_dispatch' && inputs.check != true) }}" >> "$GITHUB_OUTPUT"
+        run: |
+          deploy=${{ steps.save.outputs.pushed == 'true' || (github.event_name != 'schedule' && github.event_name != 'repository_dispatch' && inputs.check != true) }}
+          if [ "$deploy" != "true" ]; then
+            stamp='import json,sys; t=open(sys.argv[1]).read() if len(sys.argv) > 1 else sys.stdin.read(); print(json.loads(t[t.index("{"):t.rindex("}") + 1]).get("generated_at", ""))'
+            here=$(python3 -c "$stamp" docs/live.js 2>/dev/null || true)
+            there=$(curl -fsS --max-time 30 "https://ka82205.github.io/tipping-point/live.js?check=$(date +%s)" 2>/dev/null | python3 -c "$stamp" 2>/dev/null || true)
+            if [ -n "$here" ] && [ -n "$there" ] && [ "$here" != "$there" ]; then
+              echo "The site serves the live feed made $there; the repository holds the one made $here. The last deployment did not go through: deploying again."
+              deploy=true
+            fi
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@v5
         if: steps.decide.outputs.deploy == 'true'
       - uses: actions/upload-pages-artifact@v3
@@ -149,9 +162,13 @@ jobs:
             | python3 -c "import sys,json,datetime as d; r=json.load(sys.stdin)['workflow_runs']; print(int((d.datetime.now(d.timezone.utc)-d.datetime.fromisoformat(r[0]['created_at'].replace('Z','+00:00'))).total_seconds()//60) if r else 9999)" || echo 0)
           echo "The Margin last started a run $mins minutes ago."
           if [ "$mins" -ge 50 ]; then
-            curl -fsS -X POST -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
-              https://api.github.com/repos/KA82205/the-margin/dispatches -d '{"event_type":"heartbeat","client_payload":{"from":"tipping-point"}}' \
-              && echo "Woke The Margin." || echo "::warning::The Margin could not be woken."
+            # a second try ten seconds later; the answer's code is kept so that a refused token shows as such (the monitor reads it)
+            for i in 1 2; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
+                https://api.github.com/repos/KA82205/the-margin/dispatches -d '{"event_type":"heartbeat","client_payload":{"from":"tipping-point"}}' 2>/dev/null) || code=000
+              case "$code" in 2*) echo "Woke The Margin."; break ;; esac
+              [ "$i" = 2 ] && echo "::warning::The Margin could not be woken (HTTP $code)." || sleep 10
+            done
           fi
 
       # A source that is down for an hour should not send an e-mail every hour. A failed scheduled run is marked as
@@ -213,8 +230,13 @@ jobs:
             echo "No DISPATCH_TOKEN secret: The Margin will see the new Nowcast at its next hourly check."
             exit 0
           fi
-          curl -fsS -X POST \
-            -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
-            https://api.github.com/repos/KA82205/the-margin/dispatches \
-            -d '{"event_type":"upstream-updated","client_payload":{"from":"tipping-point"}}' \
-            || echo "::warning::The Margin could not be told; its hourly check will pick the change up."
+          # a second try ten seconds later; the answer's code is kept so that a refused token shows as such (the monitor reads it)
+          for i in 1 2; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
+              https://api.github.com/repos/KA82205/the-margin/dispatches \
+              -d '{"event_type":"upstream-updated","client_payload":{"from":"tipping-point"}}' 2>/dev/null) || code=000
+            case "$code" in 2*) echo "The Margin was told."; exit 0 ;; esac
+            [ "$i" = 2 ] || sleep 10
+          done
+          echo "::warning::The Margin could not be told (HTTP $code); its hourly check will pick the change up."
