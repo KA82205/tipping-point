@@ -171,6 +171,32 @@ jobs:
             done
           fi
 
+      # The monitor of the three sites runs at The Margin; its report is on the branch ops there. If it has not reported for
+      # more than three hours it is woken, and if for seven, this run is marked failed at 7 a.m., 1 p.m. and 7 p.m. Eastern
+      # so that GitHub e-mails (the sites themselves are unaffected). Fifty-Two Keys wakes it too; only this site marks it.
+      - name: Watch the monitor
+        if: always()
+        env:
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+        run: |
+          mins=$(curl -fsS --max-time 30 "https://raw.githubusercontent.com/KA82205/the-margin/ops/status.json?t=$(date +%s)" 2>/dev/null \
+            | python3 -c "import sys,json,datetime as d; t=json.load(sys.stdin)['checked_at']; print(int((d.datetime.now(d.timezone.utc)-d.datetime.fromisoformat(t.replace('Z','+00:00'))).total_seconds()//60))" 2>/dev/null || true)
+          if [ -z "$mins" ]; then echo "The monitor's report could not be read this time."; exit 0; fi
+          echo "The monitor last reported $mins minutes ago."
+          if [ "$mins" -ge 200 ] && [ -n "$DISPATCH_TOKEN" ]; then
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2026-03-10" \
+              https://api.github.com/repos/KA82205/the-margin/dispatches -d '{"event_type":"monitor","client_payload":{"from":"tipping-point"}}' 2>/dev/null) || code=000
+            case "$code" in 2*) echo "Woke the monitor." ;; *) echo "::warning::The monitor could not be woken (HTTP $code)." ;; esac
+          fi
+          if [ "$mins" -ge 420 ]; then
+            hour=$(TZ=America/New_York date +%H)
+            if [ "$hour" = "07" ] || [ "$hour" = "13" ] || [ "$hour" = "19" ]; then
+              echo "::error::The monitor of the three sites has not reported for $((mins / 60)) hours; its runs at The Margin (Actions, Monitor) say why. The sites themselves are unaffected."
+              exit 1
+            fi
+            echo "::warning::The monitor of the three sites has not reported for $((mins / 60)) hours."
+          fi
+
       # A source that is down for an hour should not send an e-mail every hour. A failed scheduled run is marked as
       # failed at 7 a.m., 1 p.m. and 7 p.m. Eastern only, so a fault that lasts is reported three times a day and a
       # passing one not at all. A run started by hand or by a push is always marked.
