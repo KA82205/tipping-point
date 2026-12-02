@@ -26,3 +26,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-02T15:13:28Z,2026-12-02,0.5417,0.5418,Primary polling updated: JD Vance at 36.0% of his party's field (was 36.5%).
 2026-12-02T15:41:33Z,2026-12-02,0.5418,0.5418,Primary polling updated: JD Vance at 36.1% of his party's field (was 36.0%).
 2026-12-02T16:13:39Z,2026-12-02,0.5418,0.5424,"State approval figures refreshed: Civiqs copy of December 1, 2026 (was November 30, 2026). Settings changed: approval.state_csv_as_of ""2026-11-30"" to ""2026-12-01""."
+2026-12-02T16:29:08Z,2026-12-02,0.5424,0.5528,"Change of method: the approval average now counts every poll of the last 60 days once, by its sample size alone, as the paper pools its own window: 34.7% approve (was 35.2%). Primary polling updated. Settings changed: approval.display_window_days (not set) to 30, approval.nowcast_pooled (not set) to true, approval.nowcast_window_days 30 to 60. Code changed: pipeline/update.py, pipeline/approval.py."
