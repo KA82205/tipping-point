@@ -87,12 +87,13 @@ def test_every_different_nowcast_is_kept_once():
 
 def test_a_whole_run_stops_when_nothing_is_new():
     """The script itself, run in a scratch copy on the feeds saved in pipeline/cache. The first run goes through and the
-    second finds nothing new and stops before the models. Taking out a poll the average never counts changes nothing.
-    Taking out the newest poll the published average counts, from every feed that carries it, is new; so is a new
-    pollster's poll of all adults. Each time the run goes through and says the approval polls are what was new, and the
-    run after it finds nothing new again. The polls are picked from what the run itself published, not from one feed,
-    because the average merges two feeds: a poll in one is often in the other too, or already replaced by the same
-    pollster's later poll there, and then taking it out of one feed changes nothing."""
+    second finds nothing new and stops before the models. Adding polls the average never counts (a partisan poll, an
+    internal one) changes nothing. Taking out the newest poll the published average counts, from every feed that carries
+    it, is new; so is a new pollster's poll of all adults. Each time the run goes through and says the approval polls are
+    what was new, and the run after it finds nothing new again. The poll taken out is picked from what the run itself
+    published, not from one feed, because the average merges two feeds: a poll in one is often in the other too, or
+    already replaced by the same pollster's later poll there, and then taking it out of one feed changes nothing. The
+    polls added are built by the test, so it does not rest on what the saved feeds happen to hold."""
     import shutil
     import subprocess
     import approval
@@ -122,10 +123,22 @@ def test_a_whole_run_stops_when_nothing_is_new():
     second = run()
     assert "Nothing new since the published Nowcast was made" in second and "Dem win" not in second and made() == after_first
 
-    # A poll the average never counts (partisan or internal) is not an input: taking it out of the feed changes nothing.
+    # The test's own polls, built here rather than found in the saved feeds, so the test does not depend on what the
+    # feeds happen to hold as the polling changes: each ends on the last day of the window the average uses, with a
+    # result far from the average, so it would move the average if it were counted.
+    last = published()["window"][1]
+
+    def new_poll(pollster, approve, disapprove, **flags):
+        return {"id": "regression-test-" + approval.pollster_key(pollster).replace(" ", "-"), "poll_type": "approval", "subject": "donald-trump",
+                "pollster": pollster, "sponsors": [], "population": "a", "sample_size": 1500, "internal": False, "partisan": None,
+                "start_date": (dt.date.fromisoformat(last) - dt.timedelta(days=2)).isoformat(), "end_date": last,
+                "created_at": last + "T12:00:00Z", "url": "https://example.org/" + pollster.lower().replace(" ", "-"),
+                "answers": [{"choice": "Approve", "pct": approve}, {"choice": "Disapprove", "pct": disapprove}], **flags}
+
+    # Polls the average never counts, a partisan one and an internal one, are not inputs: adding them changes nothing.
     polls = json.load(open(vh_feed))
-    ignored = min((p for p in polls["polls"] if p.get("partisan") or p.get("internal")), key=lambda p: p["end_date"])
-    json.dump({"polls": [p for p in polls["polls"] if p is not ignored]}, open(vh_feed, "w"))
+    ignored = [new_poll("Regression Test Partisan", 70.0, 25.0, partisan="REP"), new_poll("Regression Test Internal", 70.0, 25.0, internal=True)]
+    json.dump({"polls": polls["polls"] + ignored}, open(vh_feed, "w"))
     assert "Nothing new" in run() and made() == after_first
 
     # The newest poll the published average counts, taken out of both feeds under whatever name and group each lists it.
@@ -144,13 +157,8 @@ def test_a_whole_run_stops_when_nothing_is_new():
     assert "Nothing new" in run()                                                  # and once that is published, nothing is new again
 
     # A genuinely new poll: a new pollster's poll of all adults, ending on the last day of the window the average uses.
-    last = published()["window"][1]
     polls = json.load(open(vh_feed))
-    model = next(p for p in polls["polls"] if p.get("population") == "a" and not (p.get("partisan") or p.get("internal")))
-    fresh = dict(model, id="regression-test-poll", pollster="Regression Test Polling", sponsors=[], population="a", sample_size=1500,
-                 start_date=(dt.date.fromisoformat(last) - dt.timedelta(days=2)).isoformat(), end_date=last, created_at=last + "T12:00:00Z",
-                 url="https://example.org/regression-test-poll", answers=[{"choice": "Approve", "pct": 20.0}, {"choice": "Disapprove", "pct": 76.0}])
-    json.dump({"polls": polls["polls"] + [fresh]}, open(vh_feed, "w"))
+    json.dump({"polls": polls["polls"] + [new_poll("Regression Test Polling", 20.0, 76.0)]}, open(vh_feed, "w"))
     fourth = run()
     assert rerun_for_approval(fourth), fourth[-600:]
     assert any(p["pollster"] == "Regression Test Polling" and p["date"] == last for p in published()["polls"]), published()["polls"][:3]
