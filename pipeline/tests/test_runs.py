@@ -135,9 +135,15 @@ def test_a_whole_run_stops_when_nothing_is_new():
                 "created_at": last + "T12:00:00Z", "url": "https://example.org/" + pollster.lower().replace(" ", "-"),
                 "answers": [{"choice": "Approve", "pct": approve}, {"choice": "Disapprove", "pct": disapprove}], **flags}
 
-    # Polls the average never counts, a partisan one and an internal one, are not inputs: adding them changes nothing.
+    # The pollsters the average reads: the paper's own sources when it follows them (config approval.paper_sources).
+    ac = json.load(open(os.path.join(scratch, "pipeline", "config.json")))["approval"]
+    sources = ac["paper_sources"] if ac.get("national_basis") == "paper" else None
+
+    # Polls the average never counts, a partisan one and an internal one, are not inputs: adding them changes nothing,
+    # even from a pollster it reads.
     polls = json.load(open(vh_feed))
-    ignored = [new_poll("Regression Test Partisan", 70.0, 25.0, partisan="REP"), new_poll("Regression Test Internal", 70.0, 25.0, internal=True)]
+    who = sources[0] if sources else "Regression Test Pollster"
+    ignored = [dict(new_poll(who, 70.0, 25.0, partisan="REP"), id="regression-test-partisan"), dict(new_poll(who, 70.0, 25.0, internal=True), id="regression-test-internal")]
     json.dump({"polls": polls["polls"] + ignored}, open(vh_feed, "w"))
     assert "Nothing new" in run() and made() == after_first
 
@@ -156,12 +162,16 @@ def test_a_whole_run_stops_when_nothing_is_new():
     assert not any(p["pollster"] == gone["pollster"] and p["date"] == gone["date"] for p in published()["polls"])
     assert "Nothing new" in run()                                                  # and once that is published, nothing is new again
 
-    # A genuinely new poll: a new pollster's poll of all adults, ending on the last day of the window the average uses.
+    # A genuinely new poll of all adults, ending on the last day of the window the average uses: from one of the paper's
+    # sources that has no poll ending that day when the average follows them, else from a new pollster.
+    counted = published()["polls"]
+    fresh = next((s for s in sources if not any(approval.pollster_key(p["pollster"]) == approval.pollster_key(s) and p["date"] == last for p in counted)),
+                 None) if sources else "Regression Test Polling"
     polls = json.load(open(vh_feed))
-    json.dump({"polls": polls["polls"] + [new_poll("Regression Test Polling", 20.0, 76.0)]}, open(vh_feed, "w"))
+    json.dump({"polls": polls["polls"] + [new_poll(fresh, 20.0, 76.0)]}, open(vh_feed, "w"))
     fourth = run()
     assert rerun_for_approval(fourth), fourth[-600:]
-    assert any(p["pollster"] == "Regression Test Polling" and p["date"] == last for p in published()["polls"]), published()["polls"][:3]
+    assert any(p["pollster"] == fresh and p["date"] == last and p["approve"] == 20.0 for p in published()["polls"]), published()["polls"][:3]
     assert "Nothing new" in run()
     shutil.rmtree(scratch, ignore_errors=True)
 

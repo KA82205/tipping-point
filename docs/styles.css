@@ -602,6 +602,10 @@ nav a .ns { display: none; }
 .data-card .foot { margin: 0; font-size: 13px; color: var(--faint); max-width: 80ch; }
 .dc-big { display: flex; gap: 22px; flex-wrap: wrap; color: var(--muted); font-size: 15px; }
 .dc-big b { font: 600 30px/1 var(--font-num); color: var(--ink); margin-right: 4px; }
+.appr-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 22px; margin: 4px 0 12px; }
+.appr-fig h3 { margin: 0 0 6px; font-size: 14px; }
+.appr-fig .small { margin: 6px 0 0; }
+.appr-fig.model { border-left: 3px solid #f0a35e; padding-left: 12px; }
 .dc-read { margin: 0; min-height: 1.5em; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .dc-chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
 .dc-chart text { fill: var(--faint); font: 12px var(--font-num); }

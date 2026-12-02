@@ -4,8 +4,9 @@ National level: an average of public polls from the VoteHub Polling API
 (api.votehub.com, CC BY 4.0) and PollResults.org. One entry per pollster (its latest
 poll in the window), weighted by sample size and recency. Internal and partisan polls
 are dropped. The average is of approval among all adults, the group the paper
-measures: a poll counts by its all-adults figures when it reports them, and a poll of
-registered or likely voters only is put on an all-adults basis by the gap between the
+measures, and by default it is taken from the surveys the paper's own figures come
+from (sources_average). national_average can also count every pollster, with a poll of
+registered or likely voters only put on an all-adults basis by the gap between the
 two groups in polls that report both (population_gaps).
 
 State level: the paper uses MRP on survey microdata. No free, automatable feed of
@@ -212,6 +213,36 @@ def population_gaps(polls, end, days=365, min_polls=20):
     lv_rv = gap("lv", "rv") if rv else None
     lv = lv_rv and {"approve": rv["approve"] + lv_rv["approve"], "disapprove": rv["disapprove"] + lv_rv["disapprove"], "polls": lv_rv["polls"]}
     return {"rv": rv, "v": rv, "lv": lv, "lv_over_rv": lv_rv, "days": days, "from": lo.isoformat(), "to": end.isoformat()}
+
+
+def every_poll_average(polls, start, end, half_life_days=14.0, pooled=False):
+    """Every approval poll, of any group of people (all adults, registered or likely voters), as it was asked: the kind
+    of figure the main poll trackers show, for comparison on the site; the models do not read it. A poll that reports
+    several groups counts once, by its figures for all adults when it has them, as Silver Bulletin's average does."""
+    as_asked = {"approve": 0.0, "disapprove": 0.0, "polls": 0}     # no adjustment: national_average's group order only
+    return national_average(polls, start, end, half_life_days, pooled=pooled, gaps={"rv": as_asked, "v": as_asked, "lv": as_asked})
+
+
+def sources_average(polls, start, end, sources, min_sources=2, half_life_days=14.0, pooled=False):
+    """The national average from the surveys the paper's own approval figures come from (`sources`, pollster names:
+    YouGov, Verasight, AP-NORC and Gallup in 2024), each by its figures for all adults and weighted as national_average
+    weights them. With fewer than min_sources of them in the window, every poll of all adults counts instead. The
+    result also carries "sources", the ones found in the window, and "fallback", whether every poll of all adults was
+    used."""
+    keys = {pollster_key(s) for s in sources}
+    mine = [p for p in polls if pollster_key(p.get("pollster")) in keys]
+    found, r = [], None
+    try:
+        r = national_average(mine, start, end, half_life_days, populations=["a"], pooled=pooled)
+        found = sorted({x["pollster"] for x in r["polls"]})
+    except RuntimeError:
+        pass
+    if r is None or len(found) < min_sources:
+        r = national_average(polls, start, end, half_life_days, populations=["a"], pooled=pooled)
+        r.update(sources=found, fallback=True)
+        return r
+    r.update(sources=found, fallback=False)
+    return r
 
 
 def window_for(cfg, today):

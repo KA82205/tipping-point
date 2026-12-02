@@ -151,7 +151,7 @@ assert CFG["approval"]["constant"] == 43
 print("ok (approval of all adults)")
 
 # Polls of voters are put on an all-adults basis by the gap measured in polls that report both groups.
-assert CFG["approval"]["national_basis"] == "a" and CFG["approval"]["population_gap_days"] == 365
+assert CFG["approval"]["population_gap_days"] == 365
 _gp = [_ap("P1", "2026-09-01", "a", 30, 64), _ap("P1", "2026-09-01", "rv", 32, 63),        # voters +2 approve, -1 disapprove
        _ap("P1", "2026-10-01", "a", 31, 64), _ap("P1", "2026-10-01", "rv", 34, 63),        # +3, -1
        _ap("P2", "2026-09-15", "rv", 40, 55), _ap("P2", "2026-09-15", "lv", 41, 54),       # likely voters +1, -1 on registered
@@ -186,6 +186,29 @@ assert sorted(r["approve"] for r in _pl["polls"] if r["pollster"] == "P3") == [3
 assert approval.national_average(_nw, dt.date(2026, 10, 2), dt.date(2026, 11, 1), populations=["a"])["pollsters"] == 1
 assert approval.national_average(_nw, dt.date(2026, 10, 2), dt.date(2026, 11, 1))["pollsters"] == 3
 print("ok (polls of voters on an all-adults basis)")
+
+# The average follows the surveys the paper's own approval figures come from, each by its figures for all adults.
+assert CFG["approval"]["national_basis"] == "paper" and CFG["approval"]["paper_sources"] == ["YouGov", "Verasight", "AP-NORC", "Gallup"]
+_SRC = CFG["approval"]["paper_sources"]
+_pp = [_ap("YouGov", "2026-10-28", "a", 33, 63), _ap("YouGov", "2026-10-28", "rv", 35, 61),     # its voters' figures do not count
+       _ap("Verasight", "2026-10-20", "a", 31, 66), _ap("AP-NORC", "2026-10-12", "a", 35, 64),
+       _ap("The Argument/Verasight", "2026-10-25", "rv", 40, 58),                                 # a poll Verasight runs for a sponsor
+       _ap("Morning Consult", "2026-10-29", "rv", 41, 57), _ap("Ipsos", "2026-10-27", "a", 32, 66)]
+_w = (dt.date(2026, 10, 2), dt.date(2026, 11, 1))
+_s = approval.sources_average(_pp, *_w, _SRC, 2)
+assert _s["fallback"] is False and _s["sources"] == ["AP-NORC", "Verasight", "YouGov"] and _s["pollsters"] == 3, _s
+assert sorted((r["pollster"], r["approve"]) for r in _s["polls"]) == [("AP-NORC", 35), ("Verasight", 31), ("YouGov", 33)]
+# fewer than two of them in the window: every poll of all adults
+_f = approval.sources_average([p for p in _pp if p["pollster"] not in ("Verasight", "AP-NORC")], *_w, _SRC, 2)
+assert _f["fallback"] is True and _f["sources"] == ["YouGov"] and sorted(r["pollster"] for r in _f["polls"]) == ["Ipsos", "YouGov"], _f
+# the paper's window: every poll of theirs in it, by its size
+_pl = approval.sources_average(_pp + [_ap("YouGov", "2026-10-21", "a", 34, 62)], *_w, _SRC, 2, pooled=True)
+assert sorted(r["approve"] for r in _pl["polls"] if r["pollster"] == "YouGov") == [33, 34] and _pl["pollsters"] == 3, _pl
+# For comparison: every poll, of any group, as asked; a poll that reports several groups counts by its adults figures.
+_e = approval.every_poll_average(_pp, *_w)
+_eb = {r["pollster"]: r for r in _e["polls"]}
+assert _e["pollsters"] == 6 and _eb["YouGov"]["approve"] == 33 and _eb["Morning Consult"]["approve"] == 41 and _eb["The Argument/Verasight"]["approve"] == 40, _e
+print("ok (the paper's own sources)")
 
 
 # Reading the two approval feeds together (approval.merge_polls):

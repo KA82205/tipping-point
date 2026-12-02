@@ -396,20 +396,36 @@ LIVE_WHAT = ("The national head-to-head polls, presidential approval and the nom
 
 
 def approval_basis(cfg, national_polls, end):
-    """How the national approval average reads polls (config.json, approval.national_basis), as the arguments
-    approval.national_average takes: (populations, gaps). "a": approval among all adults, the group the paper measures.
-    A poll counts by its all-adults figures when it reports them; a poll of voters only is put on an all-adults basis by
-    the gap measured in polls that report both, over the approval.population_gap_days before `end`. If too few polls
-    report both to measure it, only polls of all adults count, as from November 20 to December 1, 2026."""
+    """How the national approval average reads polls (config.json, approval.national_basis), as a rule for
+    approval_average. All three are of approval among all adults or, for null, as the polls report it.
+      "paper": the surveys the paper's own approval figures come from (approval.paper_sources), each by its figures for
+               all adults; with fewer than approval.paper_min_sources of them in the window, every poll of all adults.
+               From December 2, 2026.
+      "a":     every pollster; a poll of voters only is put on an all-adults basis by the gap measured in polls that
+               report both, over the approval.population_gap_days before `end` (if too few report both, only polls of
+               all adults count). In use for a few hours on December 2, 2026.
+      null:    approval.national_populations ([] counts every poll as reported; ["a"] only polls of all adults, the rule
+               from November 20 to December 1, 2026)."""
     ac = cfg["approval"]
+    if ac.get("national_basis") == "paper":
+        return {"kind": "paper", "sources": ac["paper_sources"], "min": ac.get("paper_min_sources", 2)}
     if ac.get("national_basis") == "a":
         gaps = approval.population_gaps(national_polls, end, ac.get("population_gap_days", 365), ac.get("population_gap_min_polls", 20))
         if gaps["rv"]:
-            return None, gaps
+            return {"kind": "adjusted", "gaps": gaps}
         print("WARNING: too few polls report both all adults and registered voters to measure the gap between them; "
               "only polls of all adults count in the approval average")
-        return ["a"], None
-    return ac.get("national_populations") or None, None
+        return {"kind": "groups", "populations": ["a"]}
+    return {"kind": "groups", "populations": ac.get("national_populations") or None}
+
+
+def approval_average(rule, polls, start, end, pooled=False):
+    """The national approval average under a rule from approval_basis."""
+    if rule["kind"] == "paper":
+        return approval.sources_average(polls, start, end, rule["sources"], rule["min"], pooled=pooled)
+    if rule["kind"] == "adjusted":
+        return approval.national_average(polls, start, end, pooled=pooled, gaps=rule["gaps"])
+    return approval.national_average(polls, start, end, populations=rule["populations"], pooled=pooled)
 
 
 def gaps_brief(gaps):
@@ -423,14 +439,14 @@ def gaps_brief(gaps):
 def june_series(cfg, national_polls, today, rule):
     """Approval as the Nowcast averages it, on each day of June of the election year: the trailing average ending that
     day, worked out from the polls known now, so a poll published late is in it. [] before June begins.
-    rule: (populations, gaps), from approval_basis. With gaps, each day's gap is measured up to that day, as the
-    Nowcast measured it then, so July's polls do not move June's readings."""
+    rule: from approval_basis. A measured gap between voters and all adults is measured up to each day, as the Nowcast
+    measured it then, so July's polls do not move June's readings."""
     year, trailing, out = int(cfg["election"]["year"]), cfg["approval"]["nowcast_window_days"], []
     d = dt.date(year, 6, 1)
     while d <= min(today, dt.date(year, 6, 30)):
-        pops, gaps = approval_basis(cfg, national_polls, d) if rule[1] is not None else rule
+        r = approval_basis(cfg, national_polls, d) if rule["kind"] == "adjusted" else rule
         try:
-            a = approval.national_average(national_polls, d - dt.timedelta(days=trailing), d, populations=pops, gaps=gaps)
+            a = approval_average(r, national_polls, d - dt.timedelta(days=trailing), d)
             out.append({"d": d.isoformat(), "a": round(a["approve"], 1), "dis": round(a["disapprove"], 1)})
         except RuntimeError:
             pass
@@ -454,8 +470,8 @@ def live_feed(cfg, today, national_polls, rule, nat, window, mode, pooled, pres_
         "academic": academic,
         "approval": {"approve": round(nat["approve"], 1), "disapprove": round(nat["disapprove"], 1),
                      "window": [window[0].isoformat(), window[1].isoformat()], "pollsters": nat["pollsters"],
-                     "mode": mode, "pooled": pooled, "populations": rule[0], "basis": cfg["approval"].get("national_basis"),
-                     "gaps": gaps_brief(rule[1]),
+                     "mode": mode, "pooled": pooled, "populations": rule.get("populations"), "basis": cfg["approval"].get("national_basis"),
+                     "sources": nat.get("sources"), "fallback": nat.get("fallback"), "gaps": gaps_brief(rule.get("gaps")),
                      "june": june_series(cfg, national_polls, today, rule)},
         "tickets": tickets,
         "sitting_vp": sitting_vp,
@@ -503,7 +519,7 @@ def live_only(cfg, results, today, fx, final):
     rule = approval_basis(cfg, national_polls, w_hi)
     was = read_live()
     try:
-        nat = approval.national_average(national_polls, w_lo, w_hi, populations=rule[0], gaps=rule[1])
+        nat = approval_average(rule, national_polls, w_lo, w_hi)
     except RuntimeError as e:          # no approval poll in the last month: the last average read stands
         if not was:
             print(f"WARNING: the live feed was not written ({e})")
@@ -665,16 +681,15 @@ def main():
     # than official_min_pollsters have a poll in it, the Nowcast keeps its trailing window, so the first days
     # of June do not rest on one or two polls. Once the window has closed it is used whatever it holds.
     trailing = cfg["approval"]["nowcast_window_days"]
-    # Which polls count, by who was surveyed. The paper estimates approval among all adults: a poll counts by its
-    # all-adults figures, and a poll of voters only is put on an all-adults basis by the gap measured in polls that
-    # report both, up to the window's end (config: approval.national_basis; approval_basis).
-    rule = approval_basis(cfg, national_polls, w_hi)    # how polls of each group count
-    pops, gaps = rule
+    # Which polls count. The paper's approval figures are of all adults, from a few surveys of the general public; the
+    # average follows those surveys (config: approval.national_basis, approval.paper_sources; approval_basis).
+    rule = approval_basis(cfg, national_polls, w_hi)
     official_wait = None
     if mode == "official" and today <= dt.date.fromisoformat(cfg["election"]["approval_window"][1]):
         need = cfg["approval"].get("official_min_pollsters", 10)
         try:
-            have = approval.national_average(national_polls, w_lo, w_hi, populations=pops, gaps=gaps)["pollsters"]
+            got = approval_average(rule, national_polls, w_lo, w_hi)
+            have = len(got["sources"]) if rule["kind"] == "paper" else got["pollsters"]
         except RuntimeError:
             have = 0
         if have < need:
@@ -684,12 +699,15 @@ def main():
     # pools every survey answer from June and July. Before that, the daily Nowcast takes each pollster's latest
     # poll from the last 30 days and lets newer polls count more.
     pooled = mode == "official"
-    nat = approval.national_average(national_polls, w_lo, w_hi, populations=pops, pooled=pooled, gaps=gaps)
-    # For the site's "latest data" page only: the same average with every poll counted as reported, voters included.
-    nat_all = None
-    if pops or gaps:
+    nat = approval_average(rule, national_polls, w_lo, w_hi, pooled=pooled)
+    # For the site's "latest data" page only: the average from every pollster, with polls of voters adjusted to all
+    # adults and as reported, to set beside the one the models read.
+    nat_all = nat_adj = None
+    if rule["kind"] != "groups" or rule["populations"]:
         try:
-            nat_all = approval.national_average(national_polls, w_lo, w_hi, pooled=pooled)
+            nat_all = approval.every_poll_average(national_polls, w_lo, w_hi, pooled=pooled)
+            g = approval.population_gaps(national_polls, w_hi, cfg["approval"].get("population_gap_days", 365), cfg["approval"].get("population_gap_min_polls", 20))
+            nat_adj = approval.national_average(national_polls, w_lo, w_hi, pooled=pooled, gaps=g) if g["rv"] else None
         except RuntimeError:
             pass
     # For the site's "latest data" page only: the approval average as it stood each week of the term, as a
@@ -698,7 +716,7 @@ def main():
     t_day = dt.date.fromisoformat(cfg["election"]["term_start_month"] + "-01") + dt.timedelta(days=span)
     while t_day < w_hi:
         try:
-            a_t = approval.national_average(national_polls, t_day - dt.timedelta(days=span), t_day, populations=pops, gaps=gaps)
+            a_t = approval_average(rule, national_polls, t_day - dt.timedelta(days=span), t_day)
             appr_trend.append({"d": t_day.isoformat(), "a": round(a_t["approve"], 1), "dis": round(a_t["disapprove"], 1)})
         except RuntimeError:
             pass
@@ -817,9 +835,13 @@ def main():
         "approval": {"approve": round(nat["approve"], 1), "disapprove": round(nat["disapprove"], 1),
                      "window": [w_lo.isoformat(), w_hi.isoformat()], "pollsters": nat["pollsters"],
                      "polls": nat["polls"][:25], "trend": appr_trend, "official_wait": official_wait, "state_source": cfg["approval"]["state_source"],
-                     "populations": pops, "pooled": pooled, "basis": cfg["approval"].get("national_basis"), "gaps": gaps_brief(gaps),
+                     "populations": rule.get("populations"), "pooled": pooled, "basis": cfg["approval"].get("national_basis"),
+                     "sources": nat.get("sources"), "fallback": nat.get("fallback"), "paper_sources": rule.get("sources"),
+                     "gaps": gaps_brief(rule.get("gaps")),
                      "all_polls": nat_all and {"approve": round(nat_all["approve"], 1), "disapprove": round(nat_all["disapprove"], 1),
                                                "pollsters": nat_all["pollsters"]},
+                     "all_adjusted": nat_adj and {"approve": round(nat_adj["approve"], 1), "disapprove": round(nat_adj["disapprove"], 1),
+                                                  "pollsters": nat_adj["pollsters"]},
                      "state_data": state_info, "state_polls_used": state_used},
         "economy": {"through": econ_last, "source": econ_info.get("source", "FRED"), "delta": cfg["economy"]["delta"], **econ_summary(econ_raw, econ_last)},
         "tickets": tickets,
@@ -939,8 +961,8 @@ def main():
     if not fx:
         # v5, from November 20, 2026: the national approval average is of approval among all adults. Days before
         # that counted polls of voters as reported; they are kept in pipeline/history_v4.json and are not part of this
-        # series. From December 2, 2026 polls of voters count again, put on an all-adults basis (approval_basis): a
-        # change of method within the series, marked on the site's chart; no earlier row is changed.
+        # series. From December 2, 2026 the average follows the surveys the paper's own figures come from
+        # (approval_basis): a change of method within the series, marked on the site's chart; no earlier row is changed.
         # Today's row is replaced; a row dated after today (written by a run stamped with the wrong day) is dropped.
         hist = [h for h in hist if h.get("v") == 5 and h["date"] < today.isoformat()]
         mp = payload["models"]

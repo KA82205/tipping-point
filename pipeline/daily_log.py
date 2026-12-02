@@ -136,12 +136,12 @@ def describe_changes(prev, cur):
     went = [name(p) for p in pa if key(p) not in {key(q) for q in pb}]
     la, lb = a["approval"].get("approve"), b["approval"].get("approve")
     # How polls of voters are read (config: approval.national_basis). A change there moves many polls in or out at once.
-    voters = lambda n: ("converted" if n["approval"].get("gaps") else "left out" if n["approval"].get("populations") == ["a"]  # noqa: E731
-                        else "as reported")
+    voters = lambda n: ("paper" if n["approval"].get("basis") == "paper" else "converted" if n["approval"].get("gaps")  # noqa: E731
+                        else "left out" if n["approval"].get("populations") == ["a"] else "as reported")
     if voters(a) != voters(b):
-        how = {"converted": "count, put on an all-adults basis", "left out": "are left out", "as reported": "count as reported"}[voters(b)]
-        out.append(f"Change of method: polls of registered and likely voters now {how} in the approval average: "
-                   f"{_pct(lb)} approve (was {_pct(la)}).")
+        how = {"paper": "follows the surveys the paper's own figures come from", "converted": "counts polls of voters, put on an all-adults basis",
+               "left out": "counts only polls of all adults", "as reported": "counts every poll as reported"}[voters(b)]
+        out.append(f"Change of method: the approval average now {how}: {_pct(lb)} approve (was {_pct(la)}).")
     elif came or went or la != lb:
         level = f"{_pct(lb)} approve (was {_pct(la)})" if la != lb else f"still {_pct(lb)} approve"
         out.append(f"Approval average: {level}{_in_out(came, went) or ', same polls a day older'}.")

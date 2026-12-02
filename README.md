@@ -39,7 +39,7 @@ conducted.
 | Until November 7, 2027 | Long-range model: head-to-head polls conducted in the last 180 days |
 | November 7, 2027 | Long-range model fixed on polls conducted in October 2027, as DeSart does (`pipeline/frozen/desart_2028.json`). When DeSart publishes his own 2028 forecast, his state forecasts replace this run |
 | Until June 1, 2028 | Approval model: approval polls from the last 30 days, latest economic month |
-| June 2028 | Approval model switches to polls conducted June 1 to July 30, 2028, once ten pollsters have a poll in that window; economy through June |
+| June 2028 | Approval model switches to polls conducted June 1 to July 30, 2028, once two of the paper's surveys have a poll in that window; economy through June |
 | August 6, 2028 | The site's own runs are frozen (`pipeline/frozen/forecast_2028.json`, `docs/forecast.js`) and the updates stop. The forecast is posted with whatever the authors have published by then |
 
 **The final forecast is the authors' own** (set November 20, 2026). It will be the average of the two
@@ -169,7 +169,7 @@ runs on the last day (decided November 20, 2026).
 | Input | Source | Updates |
 |---|---|---|
 | State economies | Philadelphia Fed State Coincident Indexes via FRED (`{ST}PHCI`), or the Philadelphia Fed's own file when it runs to a later month than FRED (`economy.read_philadelphia`; needs `xlrd`) | When a release could be out (see "When it runs") |
-| National Trump approval | VoteHub and PollResults.org (both CC BY 4.0), merged and averaged, among all adults (polls of voters adjusted) | Every hour |
+| National Trump approval | VoteHub and PollResults.org (both CC BY 4.0), merged; the polls of all adults from the paper's own sources (YouGov, Verasight, AP-NORC, Gallup), averaged | Every hour |
 | State-by-state approval | A copy of Civiqs's state tracker in `pipeline/state_approval.csv`; only the gaps between states are used, counted at half (`approval.state_gap_scale`) and re-centred on the national average with each state weighted by its adult population (`pipeline/adult_population.json`) | By hand every few weeks: a saved copy of the page uploaded to `pipeline/inbox` (see below) |
 | Head-to-head polls, primary polls | PollResults.org 2028 feed | Every hour |
 | Nominees, running mates, home states, sitting VP | Wikipedia infoboxes, with `pipeline/candidates.json` as the curated list | Every hour |
@@ -177,20 +177,22 @@ runs on the last day (decided November 20, 2026).
 | 2024 results, district offsets | Certified 2024 results (`pipeline/results_2024.json`) | Fixed |
 
 **National approval.** The paper estimates approval among all adults: its model covers ages 18 and
-up, is weighted to census population counts, and is built from surveys of the general public. So
-the national average is one of approval among all adults (`config.json → approval.national_basis`,
-`"a"`). A poll that reports all adults counts by those figures. A poll of registered or likely
-voters only is adjusted to all adults: the average gap between the two groups in the past year's
-polls that report both is taken off its figures, and for likely voters the gap between likely and
-registered voters as well (`pipeline/approval.py`, `population_gaps`; measured again every run).
-From November 20, 2026 only polls of all adults counted, which left a handful of pollsters; before
-that every poll counted as reported, about 3 points higher for Trump on net. Polls of voters count
-again, adjusted, from December 2, 2026. The daily history restarted on November 20
-(`pipeline/history.json`; the earlier days are in `pipeline/history_v4.json`) and goes on through
-the December 2 change, which is marked on the site's chart. Until June 2028 the average takes each pollster's latest
-poll from the last 30 days, newer polls counting more. On the paper's window (June 1 to July 30,
-2028) every poll in the window counts by its sample size alone, as the paper pools every survey
-answer from June and July.
+up, is weighted to census population counts, and is built from a few surveys of the general public
+(Gallup, AP-NORC, Verasight and YouGov in 2024). The national average is taken from those same
+surveys, each by its figures for all adults (`config.json → approval.national_basis`, `"paper"`,
+and `approval.paper_sources`; `approval.sources_average`), so that the Nowcast follows what the
+authors' own forecast will rest on. With fewer than two of them in the window, every poll of all
+adults counts. History: before November 20, 2026 every poll counted as reported, about 3 points
+higher for Trump on net; from November 20 every poll of all adults; on December 2, for a few hours,
+every pollster with polls of voters adjusted to all adults (`national_basis` `"a"`,
+`population_gaps`), and then the paper's sources. The Latest data page still shows the every-pollster
+figures for comparison. The daily history restarted on November 20 (`pipeline/history.json`; the
+earlier days are in `pipeline/history_v4.json`) and goes on through the December 2 change, which is
+marked on the site's chart. Until June 2028 the average takes each pollster's latest poll from the
+last 30 days, newer polls counting more. On the paper's window (June 1 to July 30, 2028) every poll
+of those surveys in the window counts by its sample size alone, as the paper pools every survey
+answer from June and July. The Nowcast moves to that window once two of the surveys have a poll in
+it (`approval.official_min_pollsters`).
 
 **Approval baseline.** The model reads approval minus a baseline that the authors re-choose before
 each forecast: the value that best fits the earlier elections. Their file uses 44 for 2024; with
