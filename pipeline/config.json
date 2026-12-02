@@ -13,6 +13,8 @@
     "incumbent_party_terms": 1,
     "term_start_month": "2025-01",
     "economy_end_month": "2028-06",
+    "economy_wait_days": 7,
+    "_economy_wait_note": "If the approval half is still the site's own run on the publish day and the state indexes do not yet reach economy_end_month, the final forecast waits for them, checking every hour, for up to this many days, then is published with what there is and says so. June's figures usually reach FRED about July 23. Added December 2, 2026.",
     "approval_window": [
       "2028-06-01",
       "2028-07-30"
@@ -45,6 +47,8 @@
   },
   "economy": {
     "fred_series_template": "{state}PHCI",
+    "philadelphia_url": "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/coincident/coincident-revised.xls",
+    "_philadelphia_note": "The Philadelphia Fed's own file of the same state indexes, which FRED copies, a few days late and now and then later. It is read whenever FRED is and used, for every state, when it runs to a later month; otherwise FRED's figures stand. Added December 2, 2026, when October 2026 was out at the Philadelphia Fed on December 1 and due on FRED on December 4.",
     "delta": 0.55,
     "delta_grid": [
       0.52,

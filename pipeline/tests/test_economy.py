@@ -116,8 +116,42 @@ def test_fred_is_asked_again_after_a_server_error():
         economy.urllib.request.urlopen = real
 
 
+def test_the_philadelphia_feds_own_file_when_fred_is_behind():
+    """FRED copies the Philadelphia Fed's state indexes a few days late. When the Philadelphia Fed's own file runs to a
+    later month for every state, its figures are used for all of them, the saved copies hold them, and an hour that
+    reuses the saved copies says where they came from. When the file is not ahead, cannot be read, or lacks a state,
+    FRED's figures stand. A failed FRED read does not count as stale when the file has the newer figures."""
+    import json
+    import tempfile
+    from economy import STATES, build_economy
+    cfg = {"economy": {"fred_series_template": "{state}PHCI", "delta_grid": [0.55], "dc_from": ["MD", "VA"]},
+           "election": {"term_start_month": "2021-01", "economy_end_month": "2024-06", "incumbent_party": "D"}}
+    behind = CA[:-1]                                                                   # FRED a month short
+    fred = lambda sid, key, start: behind                                              # noqa: E731
+    the_file = lambda: {st: CA for st in STATES}                                       # noqa: E731
+    with tempfile.TemporaryDirectory() as d:
+        info, stale = {}, []
+        down = lambda sid, key, start: (_ for _ in ()).throw(OSError("HTTP Error 500")) if sid.startswith("OH") else behind  # noqa: E731
+        build_economy(cfg, cache_dir=d, fetch=fred)                                    # a good day first, so OH has a saved copy
+        out, last, raw = build_economy(cfg, cache_dir=d, fetch=down, stale=stale, ahead=the_file, info=info)
+        assert last == "2024-06" and info == {"source": "Philadelphia Fed"} and stale == [] and [tuple(x) for x in raw["OH"]] == CA
+        assert json.load(open(os.path.join(d, "OHPHCI.json")))[-1] == list(CA[-1]), "the saved copies hold the newer figures"
+        info = {}                                                                      # an hour when neither is read
+        saved = lambda sid, key, start: [tuple(x) for x in json.load(open(os.path.join(d, sid + ".json")))]  # noqa: E731
+        assert build_economy(cfg, cache_dir=d, fetch=saved, info=info)[1] == "2024-06" and info == {"source": "Philadelphia Fed"}
+        info = {}                                                                      # FRED catches up: FRED's figures again
+        assert build_economy(cfg, cache_dir=d, fetch=lambda sid, key, start: CA, ahead=the_file, info=info)[1] == "2024-06"
+        assert info == {"source": "FRED"}
+    for ahead in (lambda: {st: behind for st in STATES},                               # not ahead
+                  lambda: (_ for _ in ()).throw(OSError("HTTP Error 403: Forbidden")),  # cannot be read
+                  lambda: {st: CA for st in STATES if st != "WY"}):                    # a state missing
+        info = {}
+        assert build_economy(cfg, fetch=fred, ahead=ahead, info=info)[1] == "2024-05" and info == {"source": "FRED"}
+
+
 if __name__ == "__main__":
     v, _ = weighted_change(CA, "2021-01", "2024-06", 0.55, nowcast=False)
     print(f"California 2024: {v:.9f} (paper 0.224461996)")
     test_table_a2(); test_nowcast_shift_full_data_is_identity(); test_dc_is_the_two_indexes_averaged()
-    test_a_failed_read_uses_the_last_good_one(); test_fred_is_asked_again_after_a_server_error(); print("ok")
+    test_a_failed_read_uses_the_last_good_one(); test_fred_is_asked_again_after_a_server_error()
+    test_the_philadelphia_feds_own_file_when_fred_is_behind(); print("ok")

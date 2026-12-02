@@ -46,6 +46,15 @@ def _moved(rec, days, tag):
     return r
 
 
+def _out(month, late):
+    """The day a month of the state indexes is out: the 24th of the month after (June's figures reached FRED on
+    July 23 in 2025 and July 24 in 2026), unless the test makes that month late ({"2028-06": "2028-08-09"})."""
+    if month in late:
+        return D(late[month])
+    y, m = map(int, month.split("-"))
+    return dt.date(y + (m == 12), m % 12 + 1, 24)
+
+
 def _day(rec):
     return D(rec["end_date"][:10]) if "end_date" in rec else D(approval._iso(rec["endDate"]))
 
@@ -65,9 +74,16 @@ class World:
         for name, key in (("votehub.json", "polls"), ("pollresults.json", "results"), ("pollresults_president.json", "results")):
             rows = json.load(open(os.path.join(cache, name)))[key]
             self.master[name] = (key, [_moved(r, days, i) for i, days in enumerate(LAID) for r in rows])
-        for name in os.listdir(cache):                               # the state economies: as they stand, read every time
+        # The state economies: the saved reads, carried on to June 2028 at a steady 0.15% a month, each month out on the
+        # day _out gives, so that the forecast day can be reached with or without June's figures.
+        self.econ, self.econ_late = {}, {}
+        for name in os.listdir(cache):
             if name.endswith("PHCI.json"):
-                shutil.copy(os.path.join(cache, name), self.feeds)
+                rows = [list(r) for r in json.load(open(os.path.join(cache, name)))]
+                while rows[-1][0] < "2028-06":
+                    y, m = map(int, rows[-1][0].split("-"))
+                    rows.append([f"{y + (m == 12)}-{m % 12 + 1:02d}", round(rows[-1][1] * 1.0015, 2)])
+                self.econ[name] = rows
         for name in ("fingerprint.json",):
             if os.path.exists(os.path.join(cache, name)):
                 os.remove(os.path.join(cache, name))
@@ -75,8 +91,19 @@ class World:
             os.remove(os.path.join(self.dir, "docs", "live.js"))
         self.extra = []                                              # polls added by a test, on top of the laid-down ones
 
+    def copy(self):
+        """A second world from here, going its own way."""
+        other = World.__new__(World)
+        other.__dict__.update(copy.deepcopy({k: v for k, v in self.__dict__.items() if k not in ("dir", "feeds")}))
+        other.dir = tempfile.mkdtemp()
+        shutil.copytree(self.dir, other.dir, dirs_exist_ok=True)
+        other.feeds = os.path.join(other.dir, "feeds")
+        return other
+
     def run(self, day, *more):
         """The feeds as of `day`, then update.py on that day, fixing and posting on its days as a live run does."""
+        for name, rows in self.econ.items():
+            json.dump([r for r in rows if _out(r[0], self.econ_late) <= D(day)], open(os.path.join(self.feeds, name), "w"))
         for name, (key, rows) in self.master.items():
             have = [r for r in rows if _day(r) <= D(day)]
             if name == "pollresults_president.json":
@@ -167,11 +194,10 @@ def test_the_two_years_ahead(export=None):
     assert abs(n2["models"]["desart"]["demPopular"] - (n1["summary"]["demPopular"] + lean["desart"])) < 0.35, "the long-range half is now the table's national figure"
     assert abs(n2["models"]["enns"]["demPopular"] - n1["models"]["enns"]["demPopular"]) < 1.5, "the other half is still the site's own run"
     _keep(w, "2-after-desart", export)
-    before_enns = World.__new__(World)                 # a second copy of the world from here: the one where Enns and colleagues publish late
-    before_enns.__dict__.update(copy.deepcopy({k: v for k, v in w.__dict__.items() if k not in ("dir", "feeds")}))
-    before_enns.dir = tempfile.mkdtemp()
-    shutil.copytree(w.dir, before_enns.dir, dirs_exist_ok=True)
-    before_enns.feeds = os.path.join(before_enns.dir, "feeds")
+    before_enns = w.copy()                             # a second copy of the world from here: the one where Enns and colleagues publish late
+    # From here June 2028's state figures are late in this world. The approval half will be the authors' own by the
+    # publish day, so the forecast does not wait for them.
+    w.econ_late = {"2028-06": "2028-08-20"}
 
     # 3. August 1, 2028, Enns and colleagues' forecast is out and put in: both halves are now the authors' own.
     w.run("2028-07-30")
@@ -193,6 +219,7 @@ def test_the_two_years_ahead(export=None):
     fixed = {name: w.text(name) for name in ("nowcast.js", "forecast.js")}
     f4 = w.js("forecast.js")
     assert f4["published"] == "2028-08-06" and f4["sources"] == {"enns": "authors' forecast", "desart": "authors' forecast"}
+    assert f4["economy"]["through"] == "2028-05" and "NOT published" not in out, "the authors' forecast is in: no wait for June"
     out = w.run("2028-08-07")
     l4 = w.js("live.js")
     assert "the models are not run again" in out and l4["academic"]["fixed"] is True and l4["academic"]["since"] == "2028-08-06" and l4["as_of"] == "2028-08-07"
@@ -236,10 +263,11 @@ def test_the_two_years_ahead(export=None):
     # 7. The other world: Enns and colleagues publish after the freeze. Until they do the site's own run stands in; when
     #    their table is put in, the posted forecast is redone from the inputs kept on the freeze day, once.
     b = before_enns
+    late, never = b.copy(), b.copy()                   # two more worlds where June 2028's state figures are late (below)
     b.run("2028-07-30")
     b.run("2028-08-06")
     f_b = b.js("forecast.js")
-    assert f_b["sources"] == {"enns": "site run", "desart": "authors' forecast"}
+    assert f_b["sources"] == {"enns": "site run", "desart": "authors' forecast"} and f_b["economy"]["through"] == "2028-06"
     stand_in = {name: b.text(name) for name in ("nowcast.js", "forecast.js")}
     b.run("2028-08-15")
     assert {name: b.text(name) for name in stand_in} == stand_in and b.js("live.js")["academic"]["sources"]["enns"] == "site run"
@@ -257,8 +285,29 @@ def test_the_two_years_ahead(export=None):
     out = b.run("2028-08-21")
     assert "redone" not in out and {name: b.text(name) for name in redone} == redone, "redone once, then fixed again"
 
-    shutil.rmtree(w.dir, ignore_errors=True)
-    shutil.rmtree(b.dir, ignore_errors=True)
+    # 9. June 2028's state figures are late, and the approval half is still the site's own run: the posting waits for
+    #    them, checking every hour, and goes ahead the day they are out.
+    late.econ_late = {"2028-06": "2028-08-09"}
+    late.run("2028-07-30")
+    for day in ("2028-08-06", "2028-08-08"):
+        out = late.run(day)
+        assert "NOT published" in out and "run only through 2028-05" in out and "FORECAST = null" in late.text("forecast.js"), out[-600:]
+    out = late.run("2028-08-09")
+    f9 = late.js("forecast.js")
+    assert "Published the final 2028 forecast" in out and f9["published"] == "2028-08-09" and f9["economy"]["through"] == "2028-06"
+    assert f9["sources"] == {"enns": "site run", "desart": "authors' forecast"}
+
+    # 10. They are not out a week after the publish day: the forecast is posted with May's, and says so.
+    never.econ_late = {"2028-06": "2028-09-30"}
+    never.run("2028-07-30")
+    assert "NOT published" in never.run("2028-08-12") and "FORECAST = null" in never.text("forecast.js")
+    out = never.run("2028-08-13")
+    f10 = never.js("forecast.js")
+    assert "Published the final 2028 forecast" in out and "published with the state economic indexes through 2028-05" in out
+    assert f10["published"] == "2028-08-13" and f10["economy"]["through"] == "2028-05"
+
+    for world in (w, b, late, never):
+        shutil.rmtree(world.dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

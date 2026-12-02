@@ -1086,7 +1086,7 @@
     const st = ([a, v]) => `<li><span>${esc(byAbbr[a] ? byAbbr[a].name : a)}</span><b class="num">${v > 0 ? '+' : ''}${v.toFixed(2)}%</b></li>`;
     const lastM = M[M.length - 1];
     box('dc-econ').innerHTML = `<div class="dc-head"><div><h2 id="dc-econ-h">State economies</h2>
-        <p class="small">Each state's monthly economic index from the Philadelphia Fed (jobs, unemployment, hours and wages), via FRED. The approval model averages each state's growth over the term, recent quarters counting most.</p></div></div>
+        <p class="small">Each state's monthly economic index from the Philadelphia Fed (jobs, unemployment, hours and wages), ${E.source === 'Philadelphia Fed' ? 'taken from its own file this time: FRED, which usually carries it, had not posted the newest month yet' : 'via FRED'}. The approval model averages each state's growth over the term, recent quarters counting most.</p></div></div>
       ${lastM ? `<div class="dc-big"><span><b>${lastM.up} of ${lastM.n}</b> states grew in ${monthName(lastM.m)}</span></div>
         <p class="dc-read" id="econ-read" aria-live="polite"></p><div class="dc-chart bars" id="econ-chart"></div>` : ''}
       ${ranked.length ? `<div class="dc-two"><div><h3>Grew most</h3><ul class="dc-list">${ranked.slice(0, 3).map(st).join('')}</ul></div>
@@ -1257,7 +1257,7 @@
     // 3. State economies through June 2028
     const ec = F ? F.economy.through : N && N.economy.through;
     step('State economies', 'Philadelphia Fed state indexes through June 2028', F || (ec && ec >= '2028-06') ? 'done' : 'open',
-      ec ? (F ? `Used data through ${monthName(ec)}.` : `Through ${monthName(ec)}${ec >= '2028-06' ? '' : ' so far'}.`) : '');
+      ec ? (F ? `Used data through ${monthName(ec)}${ec < '2028-06' ? ': June\'s figures were not out a week after the forecast was due, so it was published without them' : ''}.` : `Through ${monthName(ec)}${ec >= '2028-06' ? '' : ' so far'}.`) : '');
     // 4. Tickets
     const tk = F ? F.tickets : N && N.tickets, named = tk ? ['dem', 'rep'].flatMap(s => ['president', 'vp'].map(k => (tk[s] || {})[k]).filter(x => x && x.name)) : [];
     step('Nominees and running mates', 'Read from Wikipedia once confirmed', named.length === 4 || F ? 'done' : named.length ? 'open' : 'wait',

@@ -17,6 +17,9 @@ STATES = ["AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN",
           "OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"]
 
 FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
+# The Philadelphia Fed's own file of the state indexes, which FRED copies. FRED posts each month a few days after the
+# Philadelphia Fed does, now and then longer; the file is read only when FRED is read, and used only when it is ahead.
+PHILADELPHIA_URL = "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/coincident/coincident-revised.xls"
 
 
 def month_index(ym):
@@ -48,6 +51,34 @@ def fetch_fred(series_id, api_key, start="2024-12-01", tries=4, wait=3.0):
     return [(o["date"][:7], float(o["value"])) for o in obs if o["value"] not in (".", "")]
 
 
+def read_philadelphia(start="2024-12", url=PHILADELPHIA_URL, data=None):
+    """The state coincident indexes from the Philadelphia Fed's own file: {state: [(YYYY-MM, index)]} from `start`,
+    rounded to two places as FRED gives them. `data`: the file's bytes, for a test. The file is in the older Excel
+    format, read with the xlrd package (installed by the workflow); nothing else in the pipeline needs a package."""
+    import xlrd
+    if data is None:
+        req = urllib.request.Request(url, headers={"User-Agent": "tipping-point-forecast/1.0 (+https://ka82205.github.io/tipping-point/)"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read()
+    book = xlrd.open_workbook(file_contents=data)
+    sheet = book.sheet_by_name("Indexes") if "Indexes" in book.sheet_names() else book.sheet_by_index(0)
+    head = [str(sheet.cell_value(0, c)).strip() for c in range(sheet.ncols)]
+    if head[0].lower() != "date" or not set(STATES) <= set(head):
+        raise ValueError(f"the file's columns are not the ones expected: {head[:6]}")
+    col = {st: head.index(st) for st in STATES}
+    out = {st: [] for st in STATES}
+    for r in range(1, sheet.nrows):
+        d = xlrd.xldate_as_datetime(sheet.cell_value(r, 0), book.datemode)
+        ym = f"{d.year}-{d.month:02d}"
+        if ym < start[:7]:
+            continue
+        for st in STATES:
+            v = sheet.cell_value(r, col[st])
+            if v not in ("", None):
+                out[st].append((ym, round(float(v), 2)))
+    return out
+
+
 def weighted_change(series, term_start, end_month, delta, nowcast=True):
     """series: [(YYYY-MM, index)] sorted, including the month before term_start.
 
@@ -76,11 +107,14 @@ def weighted_change(series, term_start, end_month, delta, nowcast=True):
     return num / den, months[-1]
 
 
-def build_economy(cfg, api_key=None, cache_dir=None, fetch=fetch_fred, stale=None):
+def build_economy(cfg, api_key=None, cache_dir=None, fetch=fetch_fred, stale=None, ahead=None, info=None):
     """Return {delta: {state: value}}, last_month, raw series. Signed toward the Democrat if configured.
 
     If a state's series cannot be read today, the last good read of it (cache_dir) is used, and the state is added
     to the list passed as `stale`. Without a last good read the error stands: no state is ever left out or guessed.
+    ahead: when given, a reader of the Philadelphia Fed's own file (read_philadelphia). If that file runs to a later
+    month than FRED does for every state, its figures are used for all of them, the same numbers FRED posts days
+    later; if it cannot be read, FRED's stand. info: a dict told where the figures came from ("source").
     """
     e, el = cfg["economy"], cfg["election"]
     start = f"{int(el['term_start_month'][:4]) - 1}-12-01"
@@ -102,6 +136,34 @@ def build_economy(cfg, api_key=None, cache_dir=None, fetch=fetch_fred, stale=Non
             os.makedirs(cache_dir, exist_ok=True)
             with open(saved, "w") as f:
                 json.dump(raw[st], f)
+    source = "FRED"
+    if ahead is not None:
+        fred_last = min(raw[st][-1][0] for st in STATES)
+        try:
+            pf = ahead()
+            pf_last = min(pf[st][-1][0] for st in STATES)
+        except Exception as err:  # noqa: BLE001  a second source never stops the run
+            print(f"WARNING: could not read the Philadelphia Fed's file of state indexes ({type(err).__name__}: {err}); FRED's figures are used")
+            pf = None
+        if pf and pf_last > fred_last:
+            print(f"FRED's state indexes run through {fred_last}; the Philadelphia Fed's own file runs through {pf_last}, so its figures are used")
+            raw, source = {st: list(pf[st]) for st in STATES}, "Philadelphia Fed"
+            if stale is not None:
+                stale.clear()          # the figures are fresh from the source, whatever FRED did today
+            if cache_dir:
+                os.makedirs(cache_dir, exist_ok=True)
+                for st in STATES:
+                    with open(os.path.join(cache_dir, f"{e['fred_series_template'].format(state=st)}.json"), "w") as f:
+                        json.dump(raw[st], f)
+    # Which source the saved copies came from, so that an hour that reuses them (FRED is not read every hour) says so.
+    marker = os.path.join(cache_dir, "economy_source.json") if cache_dir else None
+    if ahead is not None and marker:
+        with open(marker, "w") as f:
+            json.dump({"source": source}, f)
+    elif ahead is None and marker and os.path.exists(marker):
+        source = json.load(open(marker)).get("source", source)
+    if info is not None:
+        info["source"] = source
     sign = -1.0 if (e.get("signed_by_incumbent_party") and el["incumbent_party"] == "R") else 1.0
     out, last = {}, None
     for d in e["delta_grid"]:

@@ -644,7 +644,17 @@ def main():
 
     # Economy and approval
     econ_stale = []
-    econ, econ_last, econ_raw = economy.build_economy(cfg, None if fx else key, cache, fetch=fred, stale=econ_stale)
+    # The Philadelphia Fed's own file is read whenever FRED is, and used when it runs to a later month (FRED copies it
+    # a few days late); a test run reads it from its folder of fixtures if it has one.
+    ahead, econ_info = None, {}
+    if fx:
+        pf_fx = fx_json("philadelphiafed.json")
+        if pf_fx is not None:
+            ahead = lambda: {st: [tuple(x) for x in pf_fx[st]] for st in economy.STATES}  # noqa: E731
+    elif fred is economy.fetch_fred:
+        ahead = lambda: economy.read_philadelphia(f"{int(cfg['election']['term_start_month'][:4]) - 1}-12",  # noqa: E731
+                                                  cfg["economy"].get("philadelphia_url", economy.PHILADELPHIA_URL))
+    econ, econ_last, econ_raw = economy.build_economy(cfg, None if fx else key, cache, fetch=fred, stale=econ_stale, ahead=ahead, info=econ_info)
     if econ_stale:
         degraded.append("FRED state indexes")
     w_lo, w_hi, mode = approval.window_for(cfg, today)
@@ -811,7 +821,7 @@ def main():
                      "all_polls": nat_all and {"approve": round(nat_all["approve"], 1), "disapprove": round(nat_all["disapprove"], 1),
                                                "pollsters": nat_all["pollsters"]},
                      "state_data": state_info, "state_polls_used": state_used},
-        "economy": {"through": econ_last, "delta": cfg["economy"]["delta"], **econ_summary(econ_raw, econ_last)},
+        "economy": {"through": econ_last, "source": econ_info.get("source", "FRED"), "delta": cfg["economy"]["delta"], **econ_summary(econ_raw, econ_last)},
         "tickets": tickets,
         "sitting_vp": sitting_vp,
         "vp": {"gap": None if gap is None else round(gap, 2), "kind": gap_kind, "basis": gap_basis, "applied": applied,
@@ -892,6 +902,15 @@ def main():
     if live and os.path.exists(fc_path):
         final = json.load(open(fc_path))
     elif (live and today >= dt.date.fromisoformat(el["publish_day"]) and desart_final and desart_final.get("frozen")
+          and "enns" not in published and econ_last < el["economy_end_month"]
+          and (today - dt.date.fromisoformat(el["publish_day"])).days < el.get("economy_wait_days", 7)):
+        # The approval half is still the site's own run, and its economy runs to June of the election year. If June's
+        # figures are not out yet, the forecast waits for them, checking every hour, then is published with what there is.
+        until = dt.date.fromisoformat(el["publish_day"]) + dt.timedelta(days=el.get("economy_wait_days", 7))
+        print(f"WARNING: the final forecast was NOT published today: the state economic indexes run only through {econ_last}, "
+              f"not {el['economy_end_month']}, and the approval model is the site's own run; waiting for them until {until}")
+        final = None
+    elif (live and today >= dt.date.fromisoformat(el["publish_day"]) and desart_final and desart_final.get("frozen")
           and degraded and (today - dt.date.fromisoformat(el["publish_day"])).days < el.get("publish_retry_days", 3)):
         # A source could not be read today. The forecast is frozen for good, so it waits for a clean read
         # (the next run, or tomorrow's); after publish_retry_days it is published with what there is.
@@ -901,6 +920,9 @@ def main():
         # The Nowcast already runs the frozen October 2027 polls as DeSart publishes them, and any published
         # forecast that has been put in. The inputs are kept too, so that an author's forecast that comes out
         # after today can still replace the site's own run that stood in for it (late_put_in).
+        if "enns" not in published and econ_last < el["economy_end_month"]:
+            print(f"WARNING: the final forecast is published with the state economic indexes through {econ_last}: "
+                  f"{el['economy_end_month']}'s figures were not out {el.get('economy_wait_days', 7)} days after the publish day")
         final = final_forecast(payload, out, tickets, desart_final, today.isoformat(), published)
         os.makedirs(frozen_dir, exist_ok=True)
         json.dump(final, open(fc_path, "w"), indent=1)

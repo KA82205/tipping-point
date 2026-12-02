@@ -62,7 +62,10 @@ says so on the Method page.
    simulation around those averaged state forecasts, as on the Archive's 2020 page.
 3. **August 6, 2028, whatever has been published.** The site's own runs are frozen and the daily
    update stops. A forecast that is not out yet is stood in for by the site's own run, marked as a
-   stand-in, and replaced if it comes out later.
+   stand-in, and replaced if it comes out later. The approval model's stand-in uses state economies
+   through June 2028, whose figures usually reach FRED about July 23: if they are not out on August 6,
+   the posting waits for them, checking every hour, for up to a week (`election.economy_wait_days`),
+   then goes ahead with what there is and says which month it used.
 4. **After the election.** The final forecast is scored against the official results and added to
    the Archive and the track record. The daily record (below) also allows a comparison of the
    authors' forecasts with the site's own runs.
@@ -113,7 +116,9 @@ part of the fingerprint.
   The day's first run keeps the rules it always had: the last good copy is used and said to be so.
 - **FRED** is read when a release of the state indexes could be out: on working days at 8, 9, 10 and
   11 in the morning, Eastern time, at 2 and 8 in the afternoon and evening of every day, and on the
-  day's first run. Between those hours the last good read in `pipeline/cache/` is used.
+  day's first run. Between those hours the last good read in `pipeline/cache/` is used. Each time
+  FRED is read, so is the Philadelphia Fed's own file of the same indexes; when it runs to a later
+  month (FRED copies it a few days late), its figures are used for every state until FRED catches up.
 - **The cutoffs do not move.** The long-range model still takes only polls conducted in October 2027,
   fixed on November 7, 2027; the approval model's last run still takes polls conducted June 1 to
   July 30, 2028; and once the final forecast is posted nothing runs again. Checking more often
@@ -163,7 +168,7 @@ runs on the last day (decided November 20, 2026).
 
 | Input | Source | Updates |
 |---|---|---|
-| State economies | Philadelphia Fed State Coincident Indexes via FRED (`{ST}PHCI`) | When a release could be out (see "When it runs") |
+| State economies | Philadelphia Fed State Coincident Indexes via FRED (`{ST}PHCI`), or the Philadelphia Fed's own file when it runs to a later month than FRED (`economy.read_philadelphia`; needs `xlrd`) | When a release could be out (see "When it runs") |
 | National Trump approval | VoteHub and PollResults.org (both CC BY 4.0), merged and averaged, among all adults (polls of voters adjusted) | Every hour |
 | State-by-state approval | A copy of Civiqs's state tracker in `pipeline/state_approval.csv`; only the gaps between states are used, counted at half (`approval.state_gap_scale`) and re-centred on the national average with each state weighted by its adult population (`pipeline/adult_population.json`) | By hand every few weeks: a saved copy of the page uploaded to `pipeline/inbox` (see below) |
 | Head-to-head polls, primary polls | PollResults.org 2028 feed | Every hour |
