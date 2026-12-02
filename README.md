@@ -164,7 +164,7 @@ runs on the last day (decided November 20, 2026).
 | Input | Source | Updates |
 |---|---|---|
 | State economies | Philadelphia Fed State Coincident Indexes via FRED (`{ST}PHCI`) | When a release could be out (see "When it runs") |
-| National Trump approval | VoteHub and PollResults.org (both CC BY 4.0), merged and averaged; polls of all adults only | Every hour |
+| National Trump approval | VoteHub and PollResults.org (both CC BY 4.0), merged and averaged, among all adults (polls of voters adjusted) | Every hour |
 | State-by-state approval | A copy of Civiqs's state tracker in `pipeline/state_approval.csv`; only the gaps between states are used, counted at half (`approval.state_gap_scale`) and re-centred on the national average with each state weighted by its adult population (`pipeline/adult_population.json`) | By hand every few weeks: a saved copy of the page uploaded to `pipeline/inbox` (see below) |
 | Head-to-head polls, primary polls | PollResults.org 2028 feed | Every hour |
 | Nominees, running mates, home states, sitting VP | Wikipedia infoboxes, with `pipeline/candidates.json` as the curated list | Every hour |
@@ -173,11 +173,16 @@ runs on the last day (decided November 20, 2026).
 
 **National approval.** The paper estimates approval among all adults: its model covers ages 18 and
 up, is weighted to census population counts, and is built from surveys of the general public. So
-only polls of all adults count toward the national average (`config.json →
-approval.national_populations`, `["a"]`); polls of registered or likely voters only are left out.
-This took effect on November 20, 2026. Until then every poll counted, which read about 3 points
-higher for Trump. The daily history restarts that day (`pipeline/history.json`); the earlier days
-are kept in `pipeline/history_v4.json`. Until June 2028 the average takes each pollster's latest
+the national average is one of approval among all adults (`config.json → approval.national_basis`,
+`"a"`). A poll that reports all adults counts by those figures. A poll of registered or likely
+voters only is adjusted to all adults: the average gap between the two groups in the past year's
+polls that report both is taken off its figures, and for likely voters the gap between likely and
+registered voters as well (`pipeline/approval.py`, `population_gaps`; measured again every run).
+From November 20, 2026 only polls of all adults counted, which left a handful of pollsters; before
+that every poll counted as reported, about 3 points higher for Trump on net. Polls of voters count
+again, adjusted, from December 2, 2026. The daily history restarted on November 20
+(`pipeline/history.json`; the earlier days are in `pipeline/history_v4.json`) and goes on through
+the December 2 change, which is marked on the site's chart. Until June 2028 the average takes each pollster's latest
 poll from the last 30 days, newer polls counting more. On the paper's window (June 1 to July 30,
 2028) every poll in the window counts by its sample size alone, as the paper pools every survey
 answer from June and July.

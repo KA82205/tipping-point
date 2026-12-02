@@ -477,6 +477,10 @@ footer p { max-width: 62ch; margin: 4px 0; }
 .ev-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; color: var(--muted); }
 .ev-list b { color: var(--ink); font-weight: 600; margin-right: 4px; }
 .ev-list li.done { opacity: .6; }
+.method-note { margin: 8px 0 0; color: var(--muted); }
+.method-note span { color: #94a1b5; margin-right: 2px; }
+.method-note b { color: var(--ink); font-weight: 600; }
+table.polls td small.asked { display: block; color: var(--muted); font-size: .85em; }
 
 /* ---------- Phones ---------- */
 @media (max-width: 760px) {

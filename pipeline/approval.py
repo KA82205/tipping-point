@@ -1,9 +1,12 @@
 """Presidential approval inputs.
 
 National level: an average of public polls from the VoteHub Polling API
-(api.votehub.com, CC BY 4.0). One entry per pollster (its latest poll in the
-window), weighted by sample size and recency. Internal and partisan polls are
-dropped.
+(api.votehub.com, CC BY 4.0) and PollResults.org. One entry per pollster (its latest
+poll in the window), weighted by sample size and recency. Internal and partisan polls
+are dropped. The average is of approval among all adults, the group the paper
+measures: a poll counts by its all-adults figures when it reports them, and a poll of
+registered or likely voters only is put on an all-adults basis by the gap between the
+two groups in polls that report both (population_gaps).
 
 State level: the paper uses MRP on survey microdata. No free, automatable feed of
 state MRP approval exists, so the source is pluggable:
@@ -170,6 +173,47 @@ def _pct(answers, choice):
     return None
 
 
+# Which of a poll's figures count when it reports more than one group of people: all adults, then registered voters
+# ("v", voters, is read as registered voters), then likely voters.
+_GROUP_RANK = {"a": 0, "rv": 1, "v": 1, "lv": 2}
+
+
+def population_gaps(polls, end, days=365, min_polls=20):
+    """How much higher polls of voters put approval and disapproval than polls of all adults, measured where a poll
+    reports both: one pollster's figures for two groups of people, ending the same day, in the `days` before `end`.
+    Internal and partisan polls are left out. Returns {"rv": gap, "v": gap, "lv": gap, "lv_over_rv": gap, "days", "from",
+    "to"}, each gap {"approve", "disapprove", "polls"}: the average of voters minus all adults, to be taken off a poll of
+    that group. Likely voters are measured against registered voters, which far more polls report beside them, and the
+    registered voters' gap is added. A group with fewer than min_polls such polls has no gap (None), and its polls
+    cannot be put on an all-adults basis."""
+    lo = end - dt.timedelta(days=days)
+    seen = {}
+    for p in polls:
+        if p.get("internal") or p.get("partisan"):
+            continue
+        d = _iso(p.get("end_date") or p.get("endDate"))
+        try:
+            if not (lo <= dt.date.fromisoformat(d) <= end):
+                continue
+        except ValueError:
+            continue
+        ap, dis = _pct(p.get("answers", []), "approve"), _pct(p.get("answers", []), "disapprove")
+        if ap is None or dis is None:
+            continue
+        seen.setdefault((pollster_key(p.get("pollster")), d), {}).setdefault(str(p.get("population") or "").lower(), (ap, dis))
+
+    def gap(hi, base):
+        pairs = [(g[hi][0] - g[base][0], g[hi][1] - g[base][1]) for g in seen.values() if hi in g and base in g]
+        if len(pairs) < min_polls:
+            return None
+        return {"approve": sum(a for a, _ in pairs) / len(pairs), "disapprove": sum(x for _, x in pairs) / len(pairs), "polls": len(pairs)}
+
+    rv = gap("rv", "a")
+    lv_rv = gap("lv", "rv") if rv else None
+    lv = lv_rv and {"approve": rv["approve"] + lv_rv["approve"], "disapprove": rv["disapprove"] + lv_rv["disapprove"], "polls": lv_rv["polls"]}
+    return {"rv": rv, "v": rv, "lv": lv, "lv_over_rv": lv_rv, "days": days, "from": lo.isoformat(), "to": end.isoformat()}
+
+
 def window_for(cfg, today):
     """Official window (June 1 - July 30 of the election year) once it opens; otherwise trailing N days."""
     lo, hi = (dt.date.fromisoformat(d) for d in cfg["election"]["approval_window"])
@@ -178,19 +222,24 @@ def window_for(cfg, today):
     return today - dt.timedelta(days=cfg["approval"]["nowcast_window_days"]), today, "nowcast"
 
 
-def national_average(polls, start, end, half_life_days=14.0, populations=None, pooled=False):
+def national_average(polls, start, end, half_life_days=14.0, populations=None, pooled=False, gaps=None):
     """The latest poll from each pollster in the window, weighted by sample size and by age.
     A pollster is counted once however the feeds spell its name (pollster_key).
     populations: when given, only polls of those groups count, e.g. ["a"] for polls of all adults,
     the group the paper's approval figures describe ("rv" registered voters, "lv" likely voters).
     pooled: every poll in the window counts, each by its sample size and nothing else, the way the paper
-    pools every survey answer from June and July. Used once the model is on the paper's window."""
+    pools every survey answer from June and July. Used once the model is on the paper's window.
+    gaps: from population_gaps. When given, polls of voters count too, on an all-adults basis: each voter figure has
+    its group's gap taken off, and what the poll reported is kept under "reported". A poll counts by its all-adults
+    figures when it reports them, then by registered voters, then likely voters. A group with no gap is left out."""
     want = {str(x).lower() for x in populations} if populations else None
-    latest = {}
+    rank = lambda pop: _GROUP_RANK.get(str(pop or "").lower(), 9)  # noqa: E731
+    found = []
     for p in polls:
         if p.get("internal") or p.get("partisan"):
             continue
-        if want is not None and str(p.get("population") or "").lower() not in want:
+        pop = str(p.get("population") or "").lower()
+        if want is not None and pop not in want:
             continue
         try:
             d = dt.date.fromisoformat(_iso(p.get("end_date") or p.get("endDate")))
@@ -201,17 +250,44 @@ def national_average(polls, start, end, half_life_days=14.0, populations=None, p
         ap, dis = _pct(p.get("answers", []), "approve"), _pct(p.get("answers", []), "disapprove")
         if ap is None or dis is None:
             continue
+        shift = None
+        if gaps is not None and pop != "a":
+            shift = gaps.get(pop)
+            if not shift:
+                continue          # no measured gap for this group, so it cannot be put on an all-adults basis
+        found.append((p, d, ap, dis, shift))
+    # On an all-adults basis, the group a pollster's poll counts by on a given day: adults if it reported them.
+    best = {}
+    if gaps is not None:
+        for p, d, *_ in found:
+            k = (pollster_key(p.get("pollster", "?")), d)
+            best[k] = min(best.get(k, 9), rank(p.get("population")))
+    latest = {}
+    for p, d, ap, dis, shift in found:
         name = p.get("pollster", "?")
         who = pollster_key(name)      # one pollster, however the feeds spell its name
         n = float(p.get("sample_size") or 600)
-        # Pooled: every poll counts once. Two polls by one pollster that end on the same day are two polls when
-        # they differ in size or result; the same entry listed twice is one. With no group chosen a poll's
-        # figures for adults and for voters would each count, so there it is one entry per pollster and day.
-        key = ((who, d, round(n), ap, dis) if want is not None else (who, d)) if pooled else who
-        if key not in latest or (not pooled and d > latest[key]["date"]):
-            latest[key] = {"date": d, "approve": ap, "disapprove": dis, "n": n,
-                           "pollster": name, "url": p.get("url"), "population": p.get("population"),
+        if gaps is not None:
+            # Pooled: each poll once, by the figures of the best group it reported that day; two polls by one pollster
+            # that end on the same day are two polls when they differ in size or result. Otherwise the pollster's latest
+            # poll, by its best group.
+            if pooled and rank(p.get("population")) != best[(who, d)]:
+                continue
+            key = (who, d, round(n), ap, dis) if pooled else who
+            cur = latest.get(key)
+            take = cur is None or (not pooled and (d > cur["date"] or (d == cur["date"] and rank(p.get("population")) < rank(cur["population"]))))
+        else:
+            # Pooled: every poll counts once. Two polls by one pollster that end on the same day are two polls when
+            # they differ in size or result; the same entry listed twice is one. With no group chosen a poll's
+            # figures for adults and for voters would each count, so there it is one entry per pollster and day.
+            key = ((who, d, round(n), ap, dis) if want is not None else (who, d)) if pooled else who
+            take = key not in latest or (not pooled and d > latest[key]["date"])
+        if take:
+            latest[key] = {"date": d, "approve": ap - shift["approve"] if shift else ap, "disapprove": dis - shift["disapprove"] if shift else dis,
+                           "n": n, "pollster": name, "url": p.get("url"), "population": p.get("population"),
                            "added": _iso(p.get("created_at") or p.get("createdAt")) or None}
+            if shift:
+                latest[key]["reported"] = [ap, dis]
     if not latest:
         raise RuntimeError(f"No usable approval polls between {start} and {end}")
     num_a = num_d = den = 0.0

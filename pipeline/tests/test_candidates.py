@@ -139,7 +139,6 @@ _ad = approval.national_average(_np, dt.date(2026, 10, 20), dt.date(2026, 11, 19
 assert _all["pollsters"] == 2 and _ad["pollsters"] == 1, (_all, _ad)
 assert _ad["approve"] == 34 and _ad["disapprove"] == 62, _ad   # pollster A's sample of adults, not its later sample of voters
 assert _all["approve"] > 36, _all
-assert CFG["approval"]["national_populations"] == ["a"]
 # In the paper's window every poll counts, by its sample size alone (pooled), not only each pollster's latest.
 _pp = [_ap("A", "2026-06-05", "a", 40, 55, 1000), _ap("A", "2026-07-20", "a", 30, 65, 3000), _ap("B", "2026-07-01", "a", 36, 60, 1000),
        _ap("B", "2026-07-01", "rv", 50, 45, 9000)]
@@ -150,6 +149,43 @@ _la = approval.national_average(_pp, dt.date(2026, 6, 1), dt.date(2026, 7, 30), 
 assert _la["pollsters"] == 2 and len(_la["polls"]) == 2 and _la["approve"] < _po["approve"], _la
 assert CFG["approval"]["constant"] == 43
 print("ok (approval of all adults)")
+
+# Polls of voters are put on an all-adults basis by the gap measured in polls that report both groups.
+assert CFG["approval"]["national_basis"] == "a" and CFG["approval"]["population_gap_days"] == 365
+_gp = [_ap("P1", "2026-09-01", "a", 30, 64), _ap("P1", "2026-09-01", "rv", 32, 63),        # voters +2 approve, -1 disapprove
+       _ap("P1", "2026-10-01", "a", 31, 64), _ap("P1", "2026-10-01", "rv", 34, 63),        # +3, -1
+       _ap("P2", "2026-09-15", "rv", 40, 55), _ap("P2", "2026-09-15", "lv", 41, 54),       # likely voters +1, -1 on registered
+       _ap("P2", "2026-10-15", "rv", 40, 55), _ap("P2", "2026-10-15", "lv", 42, 55),       # +2, 0
+       _ap("P1", "2025-06-01", "a", 30, 60), _ap("P1", "2025-06-01", "rv", 50, 40)]        # older than a year: not counted
+_g = approval.population_gaps(_gp, dt.date(2026, 11, 1), days=365, min_polls=2)
+assert (_g["rv"]["approve"], _g["rv"]["disapprove"], _g["rv"]["polls"]) == (2.5, -1.0, 2), _g
+assert (_g["lv_over_rv"]["approve"], _g["lv_over_rv"]["disapprove"]) == (1.5, -0.5), _g
+assert (_g["lv"]["approve"], _g["lv"]["disapprove"]) == (4.0, -1.5) and _g["v"] == _g["rv"], _g
+assert approval.population_gaps(_gp, dt.date(2026, 11, 1), days=365, min_polls=3)["rv"] is None   # too few to measure
+_nw = [_ap("P1", "2026-10-20", "a", 33, 62), _ap("P1", "2026-10-20", "rv", 35, 61),       # P1 counts by its adults
+       _ap("P3", "2026-10-25", "rv", 40.5, 55),                                            # registered voters only
+       _ap("P4", "2026-10-28", "lv", 44, 52)]                                              # likely voters only
+_c = approval.national_average(_nw, dt.date(2026, 10, 2), dt.date(2026, 11, 1), gaps=_g)
+_by = {r["pollster"]: r for r in _c["polls"]}
+assert _c["pollsters"] == 3 and _by["P1"]["approve"] == 33 and "reported" not in _by["P1"], _c
+assert (_by["P3"]["approve"], _by["P3"]["disapprove"], _by["P3"]["reported"]) == (38.0, 56.0, [40.5, 55]), _by["P3"]
+assert (_by["P4"]["approve"], _by["P4"]["disapprove"]) == (40.0, 53.5), _by["P4"]
+_nolv = dict(_g, lv=None)                                                                  # no gap for likely voters: left out
+assert approval.national_average(_nw, dt.date(2026, 10, 2), dt.date(2026, 11, 1), gaps=_nolv)["pollsters"] == 2
+# The pollster's latest poll counts even if it reports voters only; on one day, its adults figures.
+_late = _nw + [_ap("P1", "2026-10-30", "rv", 36, 60)]
+_l = {r["pollster"]: r for r in approval.national_average(_late, dt.date(2026, 10, 2), dt.date(2026, 11, 1), gaps=_g)["polls"]}
+assert _l["P1"]["date"] == "2026-10-30" and _l["P1"]["approve"] == 33.5, _l["P1"]
+# Pooled (the paper's window): each poll once, by its adults figures when it has them; two polls by one pollster
+# that end on the same day are two polls.
+_pw = _nw + [_ap("P3", "2026-10-25", "rv", 42.5, 54, 700)]
+_pl = approval.national_average(_pw, dt.date(2026, 10, 2), dt.date(2026, 11, 1), pooled=True, gaps=_g)
+assert len(_pl["polls"]) == 4 and _pl["pollsters"] == 3, _pl
+assert sorted(r["approve"] for r in _pl["polls"] if r["pollster"] == "P3") == [38.0, 40.0], _pl
+# Without gaps nothing changes: adults only, or every poll as reported.
+assert approval.national_average(_nw, dt.date(2026, 10, 2), dt.date(2026, 11, 1), populations=["a"])["pollsters"] == 1
+assert approval.national_average(_nw, dt.date(2026, 10, 2), dt.date(2026, 11, 1))["pollsters"] == 3
+print("ok (polls of voters on an all-adults basis)")
 
 
 # Reading the two approval feeds together (approval.merge_polls):
