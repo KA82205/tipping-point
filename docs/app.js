@@ -615,7 +615,7 @@
           lede: 'The state-level approval and fundamentals forecast as Enns, Colner, Kumar and Lagodny published it in July 2024, with data from 100 days before the election.', note: '' },
         desart: { kind: 'published', tab: 'Long-range model, as published',
           lede: 'The long-range model\'s forecast as Jay DeSart published it in November 2023, a year before the election, from head-to-head polls taken the month before.',
-          note: 'The odds are reproduced from DeSart\'s own simulation script, which draws every state independently around its forecast. His national vote adds the states by his own turnout weights.' },
+          note: 'The odds are reproduced from DeSart\'s own simulation script, which draws every state independently around its forecast. The 256 electoral votes his paper gives Harris is the average over those simulations; the count here gives each state to whoever his forecast had ahead. His national vote adds the states by his own turnout weights.' },
       },
       nat: { bt: { fc: BT.national.fc, pDemWin: BT.national.pDemWin }, enns: NAT.pub, desart: { fc: DS.national.fc, pDemWin: DS.national.pDemWin } },
       states: Object.fromEntries(R.filter(r => r.abbr.length === 2).map(r => [r.abbr, { ev: WHOLE[r.abbr] || r.ev, share: r.share, bt: BT.states[r.abbr], enns: r.pub, desart: DS.states[r.abbr] }])),
