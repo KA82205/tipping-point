@@ -6,8 +6,8 @@ name: Read past versions of the state economic data
 #    later, the first two versions it has), and the version standing today.
 #  - replication: the replication files of Enns, Colner, Kumar & Lagodny (doi:10.7910/DVN/PBGFOF), as first uploaded,
 #    from Harvard Dataverse.
-# The result is kept for seven days as a file attached to the run. Nothing here touches the site, the forecast or the
-# repository.
+# What is read is saved to the research-data branch of this repository, as a new commit on top of what is there. The
+# site, its data and the main branch are not touched.
 on:
   workflow_dispatch:
     inputs:
@@ -21,13 +21,20 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: research-data
+  cancel-in-progress: false
 
 jobs:
   read:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -35,8 +42,9 @@ jobs:
         if: ${{ inputs.economy }}
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          OUT: ${{ runner.temp }}/out
         run: |
-          mkdir -p out
+          mkdir -p "$OUT"
           python - <<'EOF'
           import datetime, json, os, time, urllib.error, urllib.parse, urllib.request
 
@@ -79,20 +87,31 @@ jobs:
               data["latest"] = observations(series)
               out["states"][st] = {"series": series, "vintage_dates": dates, "data": data}
               print(st, len(dates), "versions in the archive, first", dates[0], "; read", len(data) - 1, "past versions")
-          with open("out/state_coincident_vintages.json", "w") as f:
+          with open(os.path.join(os.environ["OUT"], "state_coincident_vintages.json"), "w") as f:
               json.dump(out, f)
           EOF
       - name: Read the replication files
         if: ${{ inputs.replication }}
+        env:
+          OUT: ${{ runner.temp }}/out
         run: |
-          mkdir -p out/replication
-          curl -sSfL --retry 4 -o files.zip \
+          mkdir -p "$OUT/replication"
+          curl -sSfL --retry 4 -o "$RUNNER_TEMP/files.zip" \
             "https://dataverse.harvard.edu/api/access/dataset/:persistentId/?persistentId=doi:10.7910/DVN/PBGFOF&format=original"
-          unzip -o -q files.zip -d out/replication
-          ls -la out/replication
-      - uses: actions/upload-artifact@v4
-        with:
-          name: data-for-research
-          path: out/
-          retention-days: 7
-          if-no-files-found: error
+          unzip -o -q "$RUNNER_TEMP/files.zip" -d "$OUT/replication"
+          ls -la "$OUT/replication"
+      - name: Save to the research-data branch
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          test -n "$(ls -A "$OUT" 2>/dev/null)" || { echo "Nothing was read."; exit 1; }
+          if git fetch -q --depth 1 origin research-data; then
+            git checkout -q -B research-data FETCH_HEAD
+          else
+            git checkout -q --orphan research-data
+            git rm -rqf .
+          fi
+          cp -r "$OUT/." .
+          git add -A
+          git -c user.name=KA82205 -c user.email=KA82205@users.noreply.github.com commit -qm "Research data read on $(date -u +%F)"
+          git push -q origin research-data
