@@ -1,0 +1,75 @@
+name: Read past versions of the state economic data
+
+# Run by hand. Reads each state's coincident index as it stood on past dates, from FRED's real-time archive (ALFRED):
+# every version released from July to September of 2008, 2012, 2016, 2020 and 2024 (for 2008, where the archive
+# starts later, the first two versions it has), and the version standing today. The result is kept for seven days as
+# a file attached to the run. Nothing here touches the site, the forecast or the repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Read the versions
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: |
+          mkdir -p out
+          python - <<'EOF'
+          import datetime, json, os, time, urllib.error, urllib.parse, urllib.request
+
+          KEY = os.environ["FRED_API_KEY"]
+          STATES = ["AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY",
+                    "LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND",
+                    "OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"]
+          YEARS = [2008, 2012, 2016, 2020, 2024]
+
+          def get(path, **params):
+              """One FRED request. Errors name the series only, never the address, which holds the key."""
+              query = urllib.parse.urlencode(dict(params, api_key=KEY, file_type="json"))
+              for attempt in range(6):
+                  time.sleep(0.6)  # FRED allows 120 requests a minute
+                  try:
+                      with urllib.request.urlopen(f"https://api.stlouisfed.org/fred/{path}?{query}", timeout=60) as r:
+                          return json.load(r)
+                  except urllib.error.HTTPError as err:
+                      if err.code < 500 and err.code != 429:
+                          raise SystemExit(f"{params.get('series_id')}: FRED answered {err.code}")
+                  except Exception:
+                      pass
+                  time.sleep(3 * 2 ** attempt)
+              raise SystemExit(f"{params.get('series_id')}: no answer from FRED after six tries")
+
+          def observations(series, when=None):
+              extra = {"realtime_start": when, "realtime_end": when} if when else {}
+              obs = get("series/observations", series_id=series, observation_start="1979-01-01", **extra)["observations"]
+              return [[o["date"][:7], float(o["value"])] for o in obs if o["value"] not in (".", "")]
+
+          out = {"read_on": datetime.date.today().isoformat(), "states": {}}
+          for st in STATES:
+              series = f"{st}PHCI"
+              dates = get("series/vintagedates", series_id=series)["vintage_dates"]
+              chosen = []
+              for y in YEARS:
+                  window = [d for d in dates if f"{y}-07-01" <= d <= f"{y}-09-30"]
+                  chosen += window or [d for d in dates if d >= f"{y}-07-01"][:2]
+              data = {d: observations(series, d) for d in sorted(set(chosen))}
+              data["latest"] = observations(series)
+              out["states"][st] = {"series": series, "vintage_dates": dates, "data": data}
+              print(st, len(dates), "versions in the archive, first", dates[0], "; read", len(data) - 1, "past versions")
+          with open("out/state_coincident_vintages.json", "w") as f:
+              json.dump(out, f)
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: state-coincident-vintages
+          path: out/
+          retention-days: 7
