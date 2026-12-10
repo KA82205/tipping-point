@@ -43,15 +43,15 @@ jobs:
     steps:
       # The branch as it stands when the run starts, not as it stood when the run was asked for: a run that waited
       # behind another one must start from what that one saved.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
       # The one package the pipeline uses: the reader for the Philadelphia Fed's own file of state indexes, which is in
       # the older Excel format (pipeline/economy.py, read_philadelphia).
       - name: Install the Excel reader
@@ -141,9 +141,9 @@ jobs:
             fi
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
         if: steps.decide.outputs.deploy == 'true'
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: steps.decide.outputs.deploy == 'true'
         with:
           path: docs
@@ -226,7 +226,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         continue-on-error: true
 
       # GitHub Pages now and then refuses a deployment ("try again later") or cannot see the upload yet.
@@ -236,14 +236,14 @@ jobs:
         run: sleep 120
       - id: deploy2
         if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         continue-on-error: true
       - name: Wait before a third try
         if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
         run: sleep 300
       - id: deploy3
         if: steps.deploy.outcome == 'failure' && steps.deploy2.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       # The Margin reads this site's Nowcast. With a DISPATCH_TOKEN secret it is told once the new Nowcast is live;
       # without one it finds the change at its own next hourly check.
