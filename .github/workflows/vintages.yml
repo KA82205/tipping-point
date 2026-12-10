@@ -1,11 +1,24 @@
 name: Read past versions of the state economic data
 
-# Run by hand. Reads each state's coincident index as it stood on past dates, from FRED's real-time archive (ALFRED):
-# every version released from July to September of 2008, 2012, 2016, 2020 and 2024 (for 2008, where the archive
-# starts later, the first two versions it has), and the version standing today. The result is kept for seven days as
-# a file attached to the run. Nothing here touches the site, the forecast or the repository.
+# Run by hand. Two things can be read, each switched on when the run is started:
+#  - economy: each state's coincident index as it stood on past dates, from FRED's real-time archive (ALFRED): every
+#    version released from July to September of 2008, 2012, 2016, 2020 and 2024 (for 2008, where the archive starts
+#    later, the first two versions it has), and the version standing today.
+#  - replication: the replication files of Enns, Colner, Kumar & Lagodny (doi:10.7910/DVN/PBGFOF), as first uploaded,
+#    from Harvard Dataverse.
+# The result is kept for seven days as a file attached to the run. Nothing here touches the site, the forecast or the
+# repository.
 on:
   workflow_dispatch:
+    inputs:
+      economy:
+        description: "Read past versions of the state economic data"
+        type: boolean
+        default: true
+      replication:
+        description: "Read the approval and economy model's replication files"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +32,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Read the versions
+        if: ${{ inputs.economy }}
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: |
@@ -68,8 +82,17 @@ jobs:
           with open("out/state_coincident_vintages.json", "w") as f:
               json.dump(out, f)
           EOF
+      - name: Read the replication files
+        if: ${{ inputs.replication }}
+        run: |
+          mkdir -p out/replication
+          curl -sSfL --retry 4 -o files.zip \
+            "https://dataverse.harvard.edu/api/access/dataset/:persistentId/?persistentId=doi:10.7910/DVN/PBGFOF&format=original"
+          unzip -o -q files.zip -d out/replication
+          ls -la out/replication
       - uses: actions/upload-artifact@v4
         with:
-          name: state-coincident-vintages
+          name: data-for-research
           path: out/
           retention-days: 7
+          if-no-files-found: error
