@@ -590,10 +590,16 @@
       document.getElementById('hero-date').textContent = 'The 2028 Nowcast starts with its first daily data run.';
       document.getElementById('ens-home').hidden = true;
     }
-    const tabs = document.querySelectorAll('[data-snake]');
-    const show = k => { const v = views[k] || views.fc; tabs.forEach(t => t.setAttribute('aria-selected', t.dataset.snake === k)); snake(document.getElementById('snake-home'), document.getElementById('snake-home-read'), v[0], v[1]); document.getElementById('snake-home-key').innerHTML = snakeKey(v[0].some(i => i.col) ? 'rate' : 'share'); };
-    tabs.forEach(t => { if (t.dataset.snake === 'today' && !views.today) t.disabled = true; t.addEventListener('click', () => show(t.dataset.snake)); });
-    show('fc');   // the 2028 line-up is the balance at the top of the page
+    // The tipping point section: the same 2028 line-up as the balance, shaded by each state's share of the vote rather
+    // than by rating; every state on the map is on the Nowcast page. Before the first daily run, the 2024 forecast.
+    const live = N && !N.fixture_run;
+    const line = live ? [N.states.map(s => ({ abbr: s.abbr, ev: s.ev, share: s.demShare })), views.today[1]] : views.fc;
+    snake(document.getElementById('snake-home'), document.getElementById('snake-home-read'), line[0], line[1]);
+    document.getElementById('snake-home-key').innerHTML = snakeKey('share');
+    if (!live) {
+      document.getElementById('lede-tp').textContent = 'The balance above lines every state up from most Democratic to most Republican, sized by electoral votes. The state that carries a candidate past 270 is the tipping point. Here is the same line-up for the 2024 forecast, shaded by each state\'s share of the vote.';
+      document.getElementById('tp-more').hidden = true;
+    }
   }
 
   // ================= Archive: 2008 to 2024 =================
