@@ -38,3 +38,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-10T11:13:33Z,2026-12-10,0.5674,0.5983,"Head-to-head polls: Democrats average 51.6% in 45 matchups (was 50.6% in 35); in: Emerson College Dec 7 (Pete Buttigieg v Marco Rubio), Emerson College Dec 7 (Pete Buttigieg v JD Vance), Emerson College Dec 7 (Kamala Harris v Marco Rubio), Emerson College Dec 7 (Kamala Harris v JD Vance) and 6 more."
 2026-12-12T05:13:20Z,2026-12-12,0.5983,0.5985,Approval average: still 34.7% approve; out: AP-NORC to Oct 12.
 2026-12-13T22:23:59Z,2026-12-13,0.5985,0.5977,"State approval figures refreshed: Civiqs copy of December 12, 2026 (was December 9, 2026). Settings changed: approval.state_csv_as_of ""2026-12-09"" to ""2026-12-12""."
+2026-12-14T15:14:08Z,2026-12-14,0.5977,0.6027,Approval average: 34.4% approve (was 34.7%); in: AP-NORC to Dec 7.
