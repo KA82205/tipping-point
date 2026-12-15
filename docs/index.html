@@ -5,11 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tipping Point</title>
 <meta name="description" content="A daily Nowcast of the 2028 presidential race: the average of two published models, the Enns et al. state-level approval and fundamentals model and DeSart's long-range model, with an archive of how the method did in every election since 2008.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tipping Point">
+<meta property="og:title" content="Tipping Point: a daily Nowcast of the 2028 presidential race">
+<meta property="og:description" content="The average of two published models, state by state, updated every day.">
+<meta property="og:url" content="https://ka82205.github.io/tipping-point/">
+<meta property="og:image" content="https://ka82205.github.io/tipping-point/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Tippy the cow waving beside the words Tipping Point, 2028 presidential Nowcast">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261120b">
+<link rel="stylesheet" href="styles.css?v=20261215a">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -54,6 +64,10 @@
           <a class="btn primary" href="#nowcast">Explore the Nowcast</a>
           <a class="btn" href="#archive">See past elections</a>
         </div>
+        <aside class="tippy" aria-label="Tippy's note">
+          <img src="tippy-hello.svg" alt="" width="110" height="100">
+          <div><span class="who">Tippy's note</span><p>Hi, I'm Tippy, this site's cow. I'll pop up with short notes along the way. Point at a state on the bar for its numbers, or click the bar to open the Nowcast.</p></div>
+        </aside>
       </div>
     </div>
     <div class="balance-card">
@@ -88,7 +102,7 @@
     <div class="cols2">
       <div class="stack">
         <p>Tipping Point is a personal, non-commercial project. Both models are published research in <em>PS: Political Science &amp; Politics</em>: the State Presidential Approval/State Economy Model by Peter K. Enns (Cornell University and Verasight), Jonathan Colner, Anusha Kumar and Julius Lagodny, and Jay A. DeSart's long-range state-level forecast. The models and their published forecasts are theirs. This site is not affiliated with or endorsed by any of the authors, and any errors in the code are its own.</p>
-        <p>The name comes from the state that decides the Electoral College, and the logo is that idea drawn as districts on a balance beam.</p>
+        <p>The name comes from the state that decides the Electoral College. The logo is Tippy, the site's cow, named for cow tipping, with one blue ear and one red ear.</p>
         <p class="small">Data: FRED (Philadelphia Fed state coincident indexes), VoteHub and PollResults.org (poll data, CC BY 4.0), Civiqs (state approval, CC BY-NC-SA 3.0), Wikipedia, certified 2024 returns.</p>
       </div>
       <div class="stack">
@@ -178,6 +192,10 @@
       <span class="live" id="live-pill">Live</span>
       <h1 style="font-size:clamp(34px,4.6vw,56px)" id="title-28">2028 Nowcast</h1>
       <p class="lede" id="lede-28">What two published models say, averaged, if the election were held today: one from today's Trump approval polls and state economies, one from head-to-head polls. <strong class="warn">This is not the forecast.</strong> The final forecast will average the two forecasts the authors publish for 2028. It is due August 6, 2028, in <span id="d-forecast"></span> days.</p>
+      <aside class="tippy" id="late-28" aria-label="Tippy's note" hidden>
+        <img src="tippy-tipped.svg" alt="" width="120" height="100">
+        <div><span class="who">Tippy's note</span><p id="late-28-text"></p></div>
+      </aside>
     </div>
     <div class="stack" id="hero-28">
       <div class="balance-card">
@@ -312,6 +330,10 @@
     <div class="stack">
       <h1 style="font-size:clamp(34px,4.4vw,52px)">How the models work</h1>
       <p class="lede">The 2028 Nowcast runs two published models and averages them. Each predicts the Democratic share of the two-party vote in every state; the Electoral College is then simulated from their average. The <a href="#archive">Archive</a> shows how that same average, and each model on its own, did in every election from 2008 to 2024.</p>
+      <aside class="tippy" aria-label="Tippy's note">
+        <img src="tippy-hmm.svg" alt="" width="110" height="100">
+        <div><span class="who">Tippy's note</span><p>Hmm, one catch: the Nowcast runs each model with its authors' equations, but not all of their data. The authors measure approval in each state from surveys that are not all public, so the Nowcast uses public polls and Civiqs's state tracker instead.</p></div>
+      </aside>
     </div>
   </section>
 
@@ -646,6 +668,6 @@
 <script src="forecast.js" onerror="void 0"></script>
 <script src="engine.js?v=20261120a"></script>
 <script src="combine.js?v=20261120a"></script>
-<script src="app.js?v=20261208a"></script>
+<script src="app.js?v=20261215a"></script>
 </body>
 </html>

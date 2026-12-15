@@ -1365,6 +1365,12 @@
       setLayer28('official'); return;
     }
     document.getElementById('live-pill').textContent = window.FORECAST ? `Final · published ${niceDate(window.FORECAST.published)}` : `Live · updated ${niceDate(N.generated_at)}`;
+    // Tippy says so when the data is running late: the last run more than two days old (never once the forecast is out).
+    const late28 = document.getElementById('late-28');
+    if (late28 && !window.FORECAST && Date.now() - Date.parse(N.generated_at) > 2 * 864e5) {
+      document.getElementById('late-28-text').textContent = `The data is running late: the last update was on ${niceDate(N.generated_at)}, so these numbers may be out of date.`;
+      late28.hidden = false;
+    }
     finalLabels();
     document.getElementById('live-inputs').innerHTML = `<b>Live data (automatic):</b> Trump's model approval ${fmt(N.approval.approve)} (all adults, from ${N.approval.basis === 'paper' && !N.approval.fallback ? inWords(N.approval.sources) + ', the paper\'s sources' : N.approval.pollsters + " pollsters' polls"}) through ${niceDate(N.approval.window[1])} · state-by-state differences from ${N.approval.state_data && N.approval.state_data.as_of ? `<a href="${N.approval.state_data.url}">Civiqs</a> through ${niceDate(N.approval.state_data.as_of)}` : 'Civiqs'}${gapSize(N.approval.state_data) ? `, counted at ${gapSize(N.approval.state_data)}` : ''} · state economies through ${monthName(N.economy.through)}.`;
     // Jump links, with the section on screen marked.
