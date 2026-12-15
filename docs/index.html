@@ -123,6 +123,10 @@
     <div class="stack">
       <h1 style="font-size:clamp(34px,4.4vw,52px)">Archive</h1>
       <p class="lede">How the two models did in each election from 2008 to 2024, state by state, and what the Nowcast's method would have made of them. For 2020 and 2024 the models are shown as their authors published them before the election. No state forecasts were published for 2008 to 2016, so those years are back-tests. The Nowcast began in November 2026, so its own view is a look back in every year.</p>
+      <aside class="tippy" aria-label="Tippy's note">
+        <img src="tippy-look.svg" alt="" width="110" height="100">
+        <div><span class="who">Tippy's note</span><p>Five elections is a small sample. The average called four of the five winners, missing only 2016, so treat this record as a rough guide, not proof.</p></div>
+      </aside>
     </div>
     <div class="tabs years" role="tablist" aria-label="Election">
       <button class="tab" role="tab" data-year24="2024" aria-selected="true">2024</button>
@@ -312,6 +316,10 @@
   <section class="data-intro">
     <h1>Latest data</h1>
     <p class="lede">Everything the Nowcast reads, newest first: head-to-head polls, approval polls, state economies and primary polling. It is all checked every hour, and this page shows what came in and what it moved.</p>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-point.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>Almost everything here updates on its own. The exception is Civiqs's state tracker, which sets how far each state's approval sits from the national figure: it is refreshed by hand, not daily.</p></div>
+    </aside>
     <p class="data-status" id="data-status"></p>
   </section>
   <div class="figs data-changes" id="data-changes"></div>
@@ -332,7 +340,7 @@
       <p class="lede">The 2028 Nowcast runs two published models and averages them. Each predicts the Democratic share of the two-party vote in every state; the Electoral College is then simulated from their average. The <a href="#archive">Archive</a> shows how that same average, and each model on its own, did in every election from 2008 to 2024.</p>
       <aside class="tippy" aria-label="Tippy's note">
         <img src="tippy-hmm.svg" alt="" width="110" height="100">
-        <div><span class="who">Tippy's note</span><p>Hmm, one catch: the Nowcast runs each model with its authors' equations, but not all of their data. The authors measure approval in each state from surveys that are not all public, so the Nowcast uses public polls and Civiqs's state tracker instead.</p></div>
+        <div><span class="who">Tippy's note</span><p>Hmm, one catch: the Nowcast runs each model with its authors' equations, but not all of their data. The authors measure approval in each state from surveys that are not all public, so the Nowcast uses public polls and Civiqs's state tracker instead. Once both authors publish their 2028 forecasts, the final forecast is updated to use theirs.</p></div>
       </aside>
     </div>
   </section>
