@@ -237,6 +237,20 @@ def describe_changes(prev, cur):
         elif m in pa and pa[m] != pb[m]:
             out.append(f"The forecast {who} published was corrected.")
 
+    # A source that could not be read, so that the last good copy of it was used, and one that is read again.
+    def not_read(n):
+        got = [f"the approval polls from {x}" for x in (n.get("approval") or {}).get("stale") or []]
+        got += ["the 2028 polls"] if (n.get("h2h") or {}).get("stale") else []
+        got += ["the vice president's ratings"] if (n.get("vp") or {}).get("stale") else []
+        held = (n.get("economy") or {}).get("held") or []
+        got += [f"the state indexes of {_some(held, 6)}"] if held else []
+        return got + (["Wikipedia"] if n.get("wikipedia_unread") else [])
+    ra, rb = not_read(a), not_read(b)
+    if rb and rb != ra:
+        out.append(f"Not read on this run, so the last good copy was used: {_some(rb, 8)}.")
+    elif ra and not rb:
+        out.append(f"Read again: {_some(ra, 8)}.")
+
     # Settings, code and data files.
     s0, s1 = prev.get("settings") or {}, cur.get("settings") or {}
     diff = [f"{k} {json.dumps(s0.get(k)) if k in s0 else '(not set)'} to {json.dumps(s1.get(k)) if k in s1 else '(removed)'}"

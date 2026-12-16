@@ -26,6 +26,9 @@ def test_watch():
     assert watch.refresh("2027-11-21", path, crossref(ITEMS))[0] == "same"                                                           # already known: said once, not every day
     def down(url, timeout=40): raise ConnectionError("no answer")
     assert watch.refresh("2027-11-22", path, down)[0] == "unreachable" and len(json.load(open(path))["found"]) == 1                 # the list stays
+    for odd in ({}, {"message": {}}, {"status": "ok", "message": {"items": None}}, []):                                              # an answer that is not Crossref's is not "nothing found"
+        state, words = watch.refresh("2027-11-23", path, lambda url, timeout=40: odd)
+        assert state == "unreachable" and json.load(open(path))["looked"] == "2027-11-21" and len(json.load(open(path))["found"]) == 1, (odd, state)
     assert watch.refresh("2026-11-25", os.path.join(tempfile.mkdtemp(), "w.json"), crossref([]))[0] == "same"                       # nothing published yet
 
 

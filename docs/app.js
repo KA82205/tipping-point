@@ -563,6 +563,11 @@
   const daysTo = d => Math.max(0, dayDiff(isoET(d), isoET(new Date())));
   const monthName = ym => new Date(ym + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const niceDate = iso => new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const longDate = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  // The day the long-range model's October 2027 polls were fixed. The plan is November 7, 2027; if the poll feed could
+  // not be read that week the polls are fixed later, and the pages give the day it really happened (as_of, fixed_on).
+  const fixedDay = d => longDate((d && (d.fixed_on || d.as_of)) || '2027-11-07');
+  const fromCopy = d => d && d.from_saved_copy ? ' from the last copy of the poll feed that could be read' : '';
   // How much of a state's gap in the state approval source counts: '' in full, 'half' at 0.5, otherwise a percentage.
   // What the state approval figure in a state's panel is made of.
   const approvalNote = () => { const g = gapSize(N.approval.state_data); return `The national average, moved by ${g === 'half' ? 'half ' : g ? g + ' of ' : ''}this state's gap in ${(N.approval.state_data && N.approval.state_data.name) || 'the state source'}${N.approval.state_data && N.approval.state_data.name ? "'s tracker" : ''}${cur && cur.vpShift ? ' and by the vice-president adjustment' : ''}.`; };
@@ -1002,6 +1007,19 @@
 
   // A list in words: "A, B and C".
   const inWords = a => (a || []).length < 2 ? (a || []).join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  // What the last update could not read, in the reader's words. The update then used its last good copy of each
+  // (pipeline/update.py), and says so in the Nowcast it wrote: approval.stale, h2h.stale, vp.stale, economy.held.
+  const feedName = x => x === 'PollResults' ? 'PollResults.org' : x;
+  const notRead = n => [
+    ...((n.approval && n.approval.stale) || []).map(x => `the approval polls from ${feedName(x)}`),
+    ...(n.h2h && n.h2h.stale ? ['the head-to-head polls from PollResults.org'] : []),
+    ...(n.vp && n.vp.stale ? ['the vice president\'s ratings from VoteHub'] : []),
+    ...(n.economy && n.economy.held ? [`the economic index of ${n.economy.held.length === 1 ? 'one state' : n.economy.held.length + ' states'}`] : []),
+    ...(n.wikipedia_unread && !heldTicket(n) ? ['Wikipedia'] : []),
+  ];
+  // A nominee or running mate Wikipedia's article named and no longer names, kept for three days in case the page was
+  // blanked (pipeline/candidates.py, keep_last): the ticket carries the day it went missing.
+  const heldTicket = n => ['dem', 'rep'].some(s => ['president', 'vp'].some(r => (((n.tickets || {})[s] || {})[r] || {}).held_since));
 
   // Why the model's approval figure is for all adults, and which polls it comes from.
   function approvalWhy(A) {
@@ -1026,7 +1044,8 @@
     // Status line: when the data were read, and from where.
     box('data-status').innerHTML = (window.FORECAST ? `The final forecast was published ${niceDate(window.FORECAST.published)}. The data stopped updating then; this page shows them as they stood.`
       : `Last update <b>${etTime(N.generated_at)}</b>. Checked every hour, and updated when a poll or a figure is new.`) +
-      (h2h.stale ? ' <span class="warn">PollResults.org could not be read at the last update, so the head-to-head polls are the last good copy.</span>' : '') +
+      (notRead(N).length ? ` <span class="warn">Not read at the last update: ${inWords(notRead(N))}. The last good copy of each is used.</span>` : '') +
+      (heldTicket(N) ? ' <span class="warn">Wikipedia\'s article has stopped naming a nominee it named. The nominee is kept for three days in case the page was blanked.</span>' : '') +
       (prev ? METHOD_CHANGES.filter(([d]) => d > prev.date && d <= N.as_of).map(([d, short]) => ` Since ${shortDay(prev.date)} the method changed: ${short}. The changes below come mostly from that.`).join('') : '');
 
     // What moved since the run before.
@@ -1052,7 +1071,7 @@
 
     // ---- head-to-head polls ----
     const hp = [...(h2h.polls || [])].sort((a, b) => (b.added || '').localeCompare(a.added || '') || b.date.localeCompare(a.date));
-    const recent = p => p.added && dayDiff(N.as_of, p.added) <= 7;
+    const recent = p => p.added && dayDiff(N.as_of, p.added) <= 7 && dayDiff(N.as_of, p.added) >= -1;   // not a date that has not come
     const nRecent = hp.filter(recent).length;
     const hRow = p => `<tr${recent(p) ? ' class="new"' : ''}><td class="num c-a">${p.added ? shortDay(p.added) : '—'}${recent(p) ? '<i class="dot" title="Added in the last 7 days"></i>' : ''}</td>
       <td class="c-p">${linkOr(p.url, pollsterCell(p.pollster))}</td><td class="c-m">${esc(pollName(p.d))} vs. ${esc(pollName(p.r))}</td>
@@ -1063,7 +1082,7 @@
           : `${hp.length} poll${hp.length === 1 ? '' : 's'} conducted ${shortDay(h2h.window[0])} to ${shortDay(h2h.window[1])} count toward ${PUB.desart ? 'the site\'s own run of the long-range model' : 'the long-range model'}${pollAvg !== null ? `; the Democrat averages ${fmt(pollAvg)} of the two-party vote` : ''}.`} ${nRecent ? `${nRecent} added in the last week.` : 'None added in the last week.'}</p></div>
         <a class="dc-link" href="#nowcast" data-goto="mx-anchor">Matchups chart</a></div>
       ${PUB.desart ? `<p class="note">The long-range half is now ${pubName('desart', true)}. These polls are listed for the record and no longer move ${window.FORECAST ? 'the forecast' : 'the Nowcast'}.</p>`
-        : fixed ? `<p class="note">Since November 7, 2027 the long-range model uses only polls conducted in October 2027, as DeSart does. Newer polls are listed here but no longer move ${window.FORECAST ? 'the forecast' : 'the Nowcast'}.</p>` : ''}
+        : fixed ? `<p class="note">Since ${fixedDay(N.desart_final)} the long-range model uses only polls conducted in October 2027, as DeSart does. Newer polls are listed here but no longer move ${window.FORECAST ? 'the forecast' : 'the Nowcast'}.</p>` : ''}
       ${hp.length ? `<div class="dt-wrap"><table class="dt cards"><thead><tr><th>Added</th><th>Pollster</th><th>Matchup</th><th class="num">Margin</th><th class="num">Conducted</th></tr></thead>
         <tbody>${hp.slice(0, SHOW).map(hRow).join('')}</tbody><tbody class="more" hidden>${hp.slice(SHOW).map(hRow).join('')}</tbody></table></div>
         ${hp.length > SHOW ? `<button class="btn ghost dc-more" type="button" aria-expanded="false">Show all ${hp.length} polls</button>` : ''}` : '<p class="small">No head-to-head polls in the window yet.</p>'}
@@ -1266,9 +1285,16 @@
     const standIn = k => F ? ` ${k === 'desart' ? 'DeSart' : 'Enns and colleagues'} had not published state forecasts by the publish date, so the site's own run stands in.` : '';
     if (PUB.desart) {
       step('Long-range model (DeSart)', `DeSart's own 2028 forecast, published ${pubDay('desart')}`, 'done', `His published state forecasts are the long-range half${F ? '' : ' of the Nowcast'}. They do not change.`);
+    } else if (F && F.desart_polls.fixed === false) {
+      // No poll of October 2027 was ever read, so nothing was fixed: the forecast went out on the polls the Nowcast still had.
+      const dp = F.desart_polls;
+      step('Long-range model (DeSart)', 'Head-to-head polls conducted in October 2027', 'done', dp.n
+        ? `No poll conducted in October 2027 could be read. The site's run uses the ${dp.n} polls conducted ${shortDay(dp.window[0])} to ${shortDay(dp.window[1])}, averaging ${fmt(dp.avg)} Democratic.${standIn('desart')}`
+        : 'No head-to-head poll could be read, so the forecast rests on the approval model alone.');
     } else if (F || (df && df.frozen)) {
       const n = F ? F.desart_polls.n : df.polls.length, avg = F ? F.desart_polls.avg : df.polls.reduce((a, p) => a + p.share, 0) / df.polls.length;
-      step('Long-range model (DeSart)', 'Head-to-head polls conducted in October 2027', 'done', `Fixed November 7, 2027: ${n} polls averaging ${fmt(avg)} Democratic. The Nowcast uses them from then on.${standIn('desart')}`);
+      const from = F ? F.desart_polls : df;
+      step('Long-range model (DeSart)', 'Head-to-head polls conducted in October 2027', 'done', `Fixed ${fixedDay(from)}${fromCopy(from)}: ${n} polls averaging ${fmt(avg)} Democratic. The Nowcast uses them from then on.${standIn('desart')}`);
     } else if (df) {
       const n = df.polls.length;
       step('Long-range model (DeSart)', 'Head-to-head polls conducted in October 2027', 'open', `${n ? `${n} poll${n === 1 ? '' : 's'} so far` : 'No polls from the window yet'}. Fixed November 7, 2027.`);
@@ -1309,7 +1335,8 @@
         <div><span class="v">${fmt(R.demPopular)}</span><span class="l">Democratic two-party vote</span></div>
         <div><span class="v">${med}</span><span class="l">Democratic electoral votes</span></div>
       </div>
-      <p class="small">Half ${PUB.enns ? pubName('enns', true) : 'the site\'s run of the state-level approval and fundamentals model, standing in for a forecast that is not out'} (${m.enns ? `${Math.round(100 * m.enns.pDemWin)} in 100, ${fmt(m.enns.demPopular)}` : '—'}), half ${PUB.desart ? pubName('desart', true) : 'the site\'s run of the long-range model on polls from October 2027, standing in for a forecast that is not out'} (${m.desart ? `${Math.round(100 * m.desart.pDemWin)} in 100, ${fmt(m.desart.demPopular)}` : '—'}), simulated together.</p>
+      <p class="small">Half ${PUB.enns ? pubName('enns', true) : 'the site\'s run of the state-level approval and fundamentals model, standing in for a forecast that is not out'} (${m.enns ? `${Math.round(100 * m.enns.pDemWin)} in 100, ${fmt(m.enns.demPopular)}` : '—'}), half ${PUB.desart ? pubName('desart', true) : F.desart_polls && F.desart_polls.fixed === false ? 'the site\'s run of the long-range model on the polls it had, none from October 2027 having been read, standing in for a forecast that is not out' : 'the site\'s run of the long-range model on polls from October 2027, standing in for a forecast that is not out'} (${m.desart ? `${Math.round(100 * m.desart.pDemWin)} in 100, ${fmt(m.desart.demPopular)}` : '—'}), simulated together.</p>
+      ${F.notes && F.notes.length ? `<p class="note">${F.notes.map(esc).join(' ')}</p>` : ''}
       <svg class="usmap" id="map-fc" role="img" aria-label="Forecast map by rating"></svg>`;
     const by = Object.fromEntries(R.states.map(s => [s.abbr, s]));
     mapFc = () => drawUS(document.getElementById('map-fc'), { fill: a => by[a] ? RATE_COLOR[rateOf(by[a].pDem)] : greyColor(), sub: a => by[a] ? chance(by[a].pDem) : '',
@@ -1331,12 +1358,15 @@
     set('#hero-live', 'Final 2028 forecast');
     const lede = document.getElementById('lede-28');
     const half = k => PUB[k] ? pubName(k, true) : k === 'enns'
-      ? 'the site\'s own run of Enns and colleagues\' model on approval polls conducted June 1 to July 30, 2028 and the economy through June, standing in until their forecast is out'
+      ? `the site's own run of Enns and colleagues' model on approval polls conducted June 1 to July 30, 2028 and the economy through ${F.economy && F.economy.through ? monthName(F.economy.through).split(' ')[0] : 'June'}, standing in until their forecast is out`
+      : F.desart_polls && F.desart_polls.fixed === false ? 'the site\'s own run of DeSart\'s model on the head-to-head polls it had, none from October 2027 having been read, standing in until his forecast is out'
       : 'the site\'s own run of DeSart\'s model on head-to-head polls conducted in October 2027, standing in until his forecast is out';
+    // Anything the forecast went out without (a source not read on the day, a month of the economy not out yet), in the update's own words.
+    const without = F.notes && F.notes.length ? ` ${F.notes.map(esc).join(' ')}` : '';
     const redone = F.updated ? ` It was redone on ${niceDate(F.updated)}, when a forecast that came out after the publish date replaced the site's own run.` : '';
     if (lede) lede.innerHTML = PUB.enns && PUB.desart
-      ? `The final forecast, published ${when}: the average, state by state, of the two forecasts the authors published for 2028, ${half('desart')} and ${half('enns')}.${redone} <strong>It does not change.</strong>`
-      : `The final forecast, published ${when}: the average, state by state, of ${half('enns')}, and ${half('desart')}.${redone} <strong>It changes only if a forecast that is not out yet is published.</strong>`;
+      ? `The final forecast, published ${when}: the average, state by state, of the two forecasts the authors published for 2028, ${half('desart')} and ${half('enns')}.${redone}${without} <strong>It does not change.</strong>`
+      : `The final forecast, published ${when}: the average, state by state, of ${half('enns')}, and ${half('desart')}.${redone}${without} <strong>It changes only if a forecast that is not out yet is published.</strong>`;
     const tab = document.querySelector('[data-layer28="official"]');
     if (tab) tab.hidden = true;
   }
@@ -1374,7 +1404,7 @@
       late28.hidden = false;
     }
     finalLabels();
-    document.getElementById('live-inputs').innerHTML = `<b>Live data (automatic):</b> Trump's model approval ${fmt(N.approval.approve)} (all adults, from ${N.approval.basis === 'paper' && !N.approval.fallback ? inWords(N.approval.sources) + ', the paper\'s sources' : N.approval.pollsters + " pollsters' polls"}) through ${niceDate(N.approval.window[1])} · state-by-state differences from ${N.approval.state_data && N.approval.state_data.as_of ? `<a href="${N.approval.state_data.url}">Civiqs</a> through ${niceDate(N.approval.state_data.as_of)}` : 'Civiqs'}${gapSize(N.approval.state_data) ? `, counted at ${gapSize(N.approval.state_data)}` : ''} · state economies through ${monthName(N.economy.through)}.`;
+    document.getElementById('live-inputs').innerHTML = `<b>Live data (automatic):</b> Trump's model approval ${fmt(N.approval.approve)} (all adults, from ${N.approval.basis === 'paper' && !N.approval.fallback ? inWords(N.approval.sources) + ', the paper\'s sources' : N.approval.pollsters + " pollsters' polls"}) through ${niceDate(N.approval.window[1])} · state-by-state differences from ${N.approval.state_data && N.approval.state_data.as_of ? `<a href="${N.approval.state_data.url}">Civiqs</a> through ${niceDate(N.approval.state_data.as_of)}${N.approval.state_data.old ? ` (${dayDiff(N.as_of, N.approval.state_data.as_of)} days old)` : ''}` : 'Civiqs'}${gapSize(N.approval.state_data) ? `, counted at ${gapSize(N.approval.state_data)}` : ''} · state economies through ${monthName(N.economy.through)}.`;
     // Jump links, with the section on screen marked.
     const jump = [...document.querySelectorAll('#jump-28 button')];
     jump.forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.to).scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })));
@@ -1400,23 +1430,28 @@
     more.addEventListener('click', () => showPolls(true));
     showPolls(false);
     document.getElementById('h2h-note').innerHTML = DF
-      ? `The Democrat's share of the two-party vote in each poll. These are the polls DeSart's model uses: national polls between one named Democrat and one named Republican conducted in October 2027, fixed on November 7, 2027, from <a href="https://pollresults.org/races/president-2028/">PollResults.org</a> (New York Times poll data, CC BY 4.0). ${DF.skipped} other questions were left out: generic party ballots, questions that name a third candidate, and pairings with a two-term president.`
+      ? `The Democrat's share of the two-party vote in each poll. These are the polls DeSart's model uses: national polls between one named Democrat and one named Republican conducted in October 2027, fixed on ${fixedDay(DF)}${fromCopy(DF)}, from <a href="https://pollresults.org/races/president-2028/">PollResults.org</a> (New York Times poll data, CC BY 4.0). ${DF.skipped} other questions were left out: generic party ballots, questions that name a third candidate, and pairings with a two-term president.`
       : hp.length
       ? `The Democrat's share of the two-party vote in each poll. National polls between one named Democrat and one named Republican from the last ${N.h2h.days} days, from <a href="https://pollresults.org/races/president-2028/">PollResults.org</a> (New York Times poll data, CC BY 4.0). ${N.h2h.skipped ? `${N.h2h.skipped} other questions are left out: generic party ballots, questions that name a third candidate, and pairings with a two-term president, who cannot run again.` : ''}`
       : 'No head-to-head polls are available today, so the Nowcast is the state-level approval and fundamentals model on its own.';
     const t = N.tickets, set = ['dem', 'rep'].filter(s => t[s] && t[s].president).length;
-    document.getElementById('need-tickets').textContent = set ? `Confirmed: ${set === 2 ? 'both nominees' : 'one nominee'}` : 'Watching, none yet';
+    // A chip says so when its source could not be read at the last update and the last good copy was used.
+    const chip = (id, text, failed) => { const el = document.getElementById(id); if (el) { el.textContent = text; el.className = failed ? 's wait' : 's ok'; } };
+    chip('need-tickets', (set ? `Confirmed: ${set === 2 ? 'both nominees' : 'one nominee'}` : 'Watching, none yet') + (heldTicket(N) ? '; Wikipedia stopped naming one, kept for now' : N.wikipedia_unread ? '; the last read failed, the one before is kept' : ''), N.wikipedia_unread);
+    if (N.approval.stale && N.approval.stale.length) chip('need-approval', `The last read of ${inWords(N.approval.stale.map(feedName))} failed; using the last good copy`, true);
     // The vice-president adjustment as the model applies it today (docs/combine.js): in full once he is a nominee,
     // and until then by his share of his party's primary polls, which is nothing once that party has a nominee.
     const vpShare = N.vp.applied ? 1 : Math.max(...[['D', 'dem'], ['R', 'rep']].map(([party, side]) => t[side] && t[side].president ? 0
       : window.TP.primaryField(N.scenario.candidates, party).reduce((a, x) => a + (norm(x.name) === norm(N.sitting_vp) ? x.w : 0), 0)));
-    document.getElementById('need-vp').textContent = N.vp.gap == null ? 'No recent polls of the vice president'
+    chip('need-vp', (N.vp.gap == null ? (N.vp.stale ? 'The last read of his ratings failed' : 'No recent polls of the vice president')
       : N.vp.applied ? `On, ${sgn(N.vp.gap, 1)} pts`
       : vpShare > 0 ? `In part: ${sgn(N.vp.gap * vpShare, 1)} of ${sgn(N.vp.gap, 1)} pts`
-      : `Standing by, ${sgn(N.vp.gap, 1)} pts`;
-    const nh = document.getElementById('need-h2h');
-    if (nh) nh.textContent = DF ? `Fixed November 7, 2027: ${DF.polls.length} October polls` : N.h2h && N.h2h.polls.length ? (N.h2h.stale ? `Today's read failed; using the last good copy, ${N.h2h.polls.length} polls` : `Daily, ${N.h2h.polls.length} polls in the window`) : 'No polls available today';
-    document.getElementById('need-econ').textContent = `Daily, through ${monthName(N.economy.through)}`;
+      : `Standing by, ${sgn(N.vp.gap, 1)} pts`) + (N.vp.stale && N.vp.gap != null ? '; the last read failed, using the last good copy' : ''), N.vp.stale);
+    const h2hFailed = !DF && N.h2h && N.h2h.stale;
+    chip('need-h2h', DF ? `Fixed ${fixedDay(DF)}: ${DF.polls.length} October polls` : N.h2h && N.h2h.polls.length ? (N.h2h.stale ? `The last read failed; using the last good copy, ${N.h2h.polls.length} polls` : `Daily, ${N.h2h.polls.length} polls in the window`)
+      : h2hFailed ? 'The last read failed' : 'No polls available today', h2hFailed);
+    const held = N.economy.held || [];
+    chip('need-econ', held.length ? `Through ${monthName(N.economy.through)}; the last read failed for ${held.length === 1 ? 'one state' : held.length + ' states'}, using the last good copy` : `Daily, through ${monthName(N.economy.through)}`, held.length);
     document.getElementById('need-cands').textContent = `Daily, ${N.scenario.candidates.filter(c => c.primary).length} names in primary polls`;
     document.getElementById('polls-2028').innerHTML = N.approval.polls.map(p =>
       `<tr><td>${p.url ? `<a href="${esc(p.url)}">${pollsterCell(p.pollster)}</a>` : pollsterCell(p.pollster)}<small class="asked">${groupName(p.population)}${p.reported ? `, who said ${Number(p.reported[0]).toFixed(0)}–${Number(p.reported[1]).toFixed(0)}` : ''}</small></td><td class="num">${p.date}</td><td class="n">${Number(p.approve).toFixed(1)}</td><td class="n">${Number(p.disapprove).toFixed(1)}</td></tr>`).join('');
@@ -1533,8 +1568,9 @@
   // The day the copy of Civiqs's state figures was taken, wherever the text gives it.
   const civiqsDay = N && N.approval && N.approval.state_data && N.approval.state_data.as_of;
   if (civiqsDay) {
-    const long = new Date(civiqsDay + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    document.querySelectorAll('[data-civiqs-date]').forEach(e => { e.textContent = long; });
+    // Past the age the update allows (60 days; pipeline/update.py marks the copy "old"), the date is given with its age.
+    const age = N.approval.state_data.old ? `, ${dayDiff(N.as_of, civiqsDay)} days before the last update` : '';
+    document.querySelectorAll('[data-civiqs-date]').forEach(e => { e.textContent = longDate(civiqsDay) + age; });
   }
   window.addEventListener('hashchange', route);
   finalLabels();

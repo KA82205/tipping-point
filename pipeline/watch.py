@@ -43,7 +43,11 @@ def found(read=get):
     for model, names in AUTHORS.items():
         for name in names:
             q = urllib.parse.urlencode({"query.author": name, "query.title": f"{YEAR} presidential election forecast", "rows": 20, "select": "DOI,title,author,issued,container-title"})
-            for w in (read("https://api.crossref.org/works?" + q).get("message") or {}).get("items") or []:
+            got = read("https://api.crossref.org/works?" + q)
+            # An answer that is not Crossref's (no list of works in it) is not "nothing found": the last list stays.
+            if not isinstance(got, dict) or not isinstance((got.get("message") or {}).get("items"), list):
+                raise ValueError("the answer holds no list of works")
+            for w in got["message"]["items"]:
                 title = " ".join(w.get("title") or []); people = [a.get("family", "") for a in w.get("author") or []]
                 if YEAR not in title or not any(n.lower() == p.lower() for n in names for p in people):
                     continue

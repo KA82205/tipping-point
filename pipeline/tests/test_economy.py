@@ -149,9 +149,150 @@ def test_the_philadelphia_feds_own_file_when_fred_is_behind():
         assert build_economy(cfg, fetch=fred, ahead=ahead, info=info)[1] == "2024-05" and info == {"source": "FRED"}
 
 
+def _cfg():
+    return {"economy": {"fred_series_template": "{state}PHCI", "delta_grid": [0.55], "dc_from": ["MD", "VA"]},
+            "election": {"term_start_month": "2021-01", "economy_end_month": "2024-06", "incumbent_party": "D"}}
+
+
+def test_a_series_is_checked_before_it_is_used_or_saved():
+    """A read of a state's index is used, and replaces the last good read, only when it has the form of a series: months
+    in order, none twice, every index a number above zero. Anything else is a read that failed: the last good read of
+    that state stands, the state is reported, and the saved copy is not touched. Before, an index of zero went into the
+    model as a fall of 100% in a month, and an empty answer wiped the saved copy."""
+    import datetime as dt
+    import tempfile
+    from economy import build_economy, read_error
+    assert read_error(CA) is None and read_error([list(r) for r in CA]) is None
+    bad = {"no figures": [], "an index of 0 in 2024-06": CA[:-1] + [("2024-06", 0)], "an index of -3.5": CA[:-1] + [("2024-06", -3.5)],
+           "an index of nan": CA[:-1] + [("2024-06", float("nan"))], "an index of '167.68'": CA[:-1] + [("2024-06", "167.68")],
+           "2024-06 is listed twice": CA + [("2024-06", 170.0)], "out of order at 2024-03": CA + [("2024-03", 166.0)], "not a list of months": [("June 2024", 1.0)]}
+    for said, rows in bad.items():
+        assert said in (read_error(rows) or ""), (said, read_error(rows))
+    cfg, day = _cfg(), dt.date(2024, 7, 24)
+    good = lambda sid, key, start: CA                                                 # noqa: E731
+    with tempfile.TemporaryDirectory() as d:
+        want, _, _ = build_economy(cfg, cache_dir=d, fetch=good, today=day)
+        before = open(os.path.join(d, "OHPHCI.json")).read()
+        for said, rows in bad.items():
+            stale, info = [], {}
+            got, last, raw = build_economy(cfg, cache_dir=d, fetch=lambda sid, key, start: rows if sid.startswith("OH") else CA, stale=stale, info=info, today=day)
+            assert stale == ["OH"] and got == want and last == "2024-06" and open(os.path.join(d, "OHPHCI.json")).read() == before, said
+    try:                                                                              # nothing saved to fall back on: the run stops
+        build_economy(cfg, fetch=lambda sid, key, start: bad["no figures"])
+    except ValueError as e:
+        assert "no figures" in str(e)
+    else:
+        raise AssertionError("a state with no figures must stop the run")
+
+
+def test_a_read_cannot_lose_a_month_or_leap_alone():
+    """A new read of a state's index adds months to the last good read and revises its figures. It does not lose a month
+    that read has, and it does not move by more than 20% in a month on its own: in 47 years of all fifty indexes no
+    state has, outside the spring of 2020, when every state moved together (economy.BIG_MOVE). A read that does either
+    is held back and the last good read stands, with the state reported. If the source goes on reading the same way
+    for a week it is taken at its word, once, and not questioned again each hour after that."""
+    import datetime as dt
+    import json
+    import tempfile
+    from economy import HOLD_DAYS, big_moves, build_economy
+    cfg, start = _cfg(), dt.date(2024, 7, 24)
+    states = __import__("economy").STATES
+    assert big_moves({st: CA for st in states}) == {}
+    spike = CA[:-1] + [("2024-06", 240.0)]                                            # one state alone, up 44% in a month
+    assert list(big_moves({st: spike if st == "OH" else CA for st in states})) == ["OH"]
+    crash = CA[:-2] + [("2024-05", CA[-3][1] * 0.6), ("2024-06", CA[-3][1] * 0.72)]   # every state down 40%, then up 20%: an upheaval, not a slip
+    assert big_moves({st: crash for st in states}) == {}
+    lone = {st: CA + [("2024-07", 240.0)] if st == "OH" else CA for st in states}     # a month only one state has says nothing of the others
+    assert list(big_moves(lone)) == ["OH"]
+    no_file = lambda: (_ for _ in ()).throw(OSError("no file today"))                 # noqa: E731  (the second source, unread, so the day's state is kept)
+    for what, rows in (("a leap", spike), ("a lost month", [r for r in CA if r[0] != "2024-03"])):
+        with tempfile.TemporaryDirectory() as d:
+            want, _, _ = build_economy(cfg, cache_dir=d, fetch=lambda sid, key, s: CA, ahead=no_file, today=start)
+            before = open(os.path.join(d, "OHPHCI.json")).read()
+            odd = lambda sid, key, s: rows if sid.startswith("OH") else CA            # noqa: E731
+            for days in (0, 3, HOLD_DAYS - 1):                                        # held back, day after day, dated from the first
+                stale, info = [], {}
+                got, _, _ = build_economy(cfg, cache_dir=d, fetch=odd, stale=stale, ahead=no_file, info=info, today=start + dt.timedelta(days=days))
+                marker = json.load(open(os.path.join(d, "economy_source.json")))
+                assert stale == ["OH"] and info["held"] == ["OH"] and got == want and open(os.path.join(d, "OHPHCI.json")).read() == before, (what, days)
+                assert marker["held"] == ["OH"] and marker["waiting"] == {"OH": start.isoformat()}, marker
+            info = {}                                                                 # an hour that reuses the saved copies still says which state is behind
+            build_economy(cfg, cache_dir=d, fetch=lambda sid, key, s: [tuple(x) for x in json.load(open(os.path.join(d, sid + ".json")))], info=info, today=start)
+            assert info == {"source": "FRED", "held": ["OH"]}
+            stale, info = [], {}                                                      # a week on, still reading that way: taken at its word
+            got, _, raw = build_economy(cfg, cache_dir=d, fetch=odd, stale=stale, ahead=no_file, info=info, today=start + dt.timedelta(days=HOLD_DAYS))
+            assert stale == [] and "held" not in info and [tuple(x) for x in raw["OH"]] == rows and got != want, what
+            assert [tuple(x) for x in json.load(open(os.path.join(d, "OHPHCI.json")))] == rows
+            marker = json.load(open(os.path.join(d, "economy_source.json")))
+            assert "waiting" not in marker and "held" not in marker and (marker.get("taken") == {"OH": ["2024-06"]} if what == "a leap" else "taken" not in marker), marker
+            stale = []                                                                # and the next read of the same figures is not held back again
+            build_economy(cfg, cache_dir=d, fetch=odd, stale=stale, ahead=no_file, today=start + dt.timedelta(days=HOLD_DAYS + 1))
+            assert stale == [] and "waiting" not in json.load(open(os.path.join(d, "economy_source.json"))), what
+    with tempfile.TemporaryDirectory() as d:                                          # held back one day, in order the next: nothing is left waiting
+        build_economy(cfg, cache_dir=d, fetch=lambda sid, key, s: CA, ahead=no_file, today=start)
+        build_economy(cfg, cache_dir=d, fetch=lambda sid, key, s: spike if sid.startswith("OH") else CA, ahead=no_file, today=start)
+        build_economy(cfg, cache_dir=d, fetch=lambda sid, key, s: CA, ahead=no_file, today=start + dt.timedelta(days=1))
+        assert json.load(open(os.path.join(d, "economy_source.json"))) == {"source": "FRED"}
+
+
+def test_every_state_is_judged_over_the_same_months():
+    """A release caught half posted gives some states a month the others do not have yet. Every state is then judged
+    through the earliest month any state's series ends in, the month the site names, until the rest are out. Before,
+    the states that had the new month were judged with it under the old month's name. And the Philadelphia Fed's own
+    file is used only when its figures pass the same checks as FRED's."""
+    from economy import STATES, build_economy
+    cfg = _cfg()
+    cfg["election"]["economy_end_month"] = "2024-12"
+    whole, last, _ = build_economy(cfg, fetch=lambda sid, key, s: CA)
+    early = CA + [("2024-07", 168.2)]
+    got, last2, raw = build_economy(cfg, fetch=lambda sid, key, s: early if sid[:2] in ("OH", "MD") else CA)
+    assert (last, last2) == ("2024-06", "2024-06") and got == whole and raw["OH"][-1][0] == "2024-07"
+    info = {}                                                                         # the Philadelphia Fed's file a month ahead, with a slip in it
+    slipped = lambda: {st: early[:-1] + [("2024-07", 0.0)] if st == "TX" else early for st in STATES}   # noqa: E731
+    got, last3, _ = build_economy(cfg, fetch=lambda sid, key, s: CA, ahead=slipped, info=info)
+    assert last3 == "2024-06" and got == whole and info == {"source": "FRED"}
+    info = {}
+    assert build_economy(cfg, fetch=lambda sid, key, s: CA, ahead=lambda: {st: early for st in STATES}, info=info)[1] == "2024-07" and info == {"source": "Philadelphia Fed"}
+
+
+def test_fred_behind_the_philadelphia_feds_file_is_not_a_fault():
+    """Each month the Philadelphia Fed posts its indexes a few days before FRED copies them. In those days FRED's
+    series are a month shorter than the saved copies of the Fed's file. That is not a read that lost a month: while the
+    file can be read it is the day's source, and on an hour it cannot, the saved copies of it stand, with no state
+    reported, until FRED has the month too. (Before, such an hour gave the month back, and the next took it again.)
+    The same shortfall against saved copies of FRED's own is a fault: FRED answering with an older set of figures."""
+    import datetime as dt
+    import json
+    import tempfile
+    from economy import STATES, build_economy
+    cfg, day = _cfg(), dt.date(2024, 7, 20)
+    behind = lambda sid, key, s: CA[:-1]                                              # noqa: E731  FRED, through May
+    the_file = lambda: {st: CA for st in STATES}                                      # noqa: E731  the Philadelphia Fed's file, through June
+    no_file = lambda: (_ for _ in ()).throw(OSError("HTTP Error 403: Forbidden"))     # noqa: E731
+    marker = lambda d: json.load(open(os.path.join(d, "economy_source.json")))        # noqa: E731
+    with tempfile.TemporaryDirectory() as d:
+        build_economy(cfg, cache_dir=d, fetch=behind, ahead=no_file, today=day)                         # before the file has June: FRED's May
+        stale, info = [], {}
+        want, last, _ = build_economy(cfg, cache_dir=d, fetch=behind, stale=stale, ahead=the_file, info=info, today=day)
+        assert (last, stale, info) == ("2024-06", [], {"source": "Philadelphia Fed"})
+        for days, ahead in ((1, the_file), (2, no_file), (3, no_file), (9, no_file), (10, the_file)):   # FRED stays behind for days, the file read or not
+            stale, info = [], {}
+            got, last, _ = build_economy(cfg, cache_dir=d, fetch=behind, stale=stale, ahead=ahead, info=info, today=day + dt.timedelta(days=days))
+            assert (got, last, stale, info) == (want, "2024-06", [], {"source": "Philadelphia Fed"}), days
+            assert marker(d) == {"source": "Philadelphia Fed"} and json.load(open(os.path.join(d, "OHPHCI.json")))[-1][0] == "2024-06"
+        stale, info = [], {}                                                                            # FRED has June: FRED's figures again
+        got, last, _ = build_economy(cfg, cache_dir=d, fetch=lambda sid, key, s: CA, stale=stale, ahead=no_file, info=info, today=day + dt.timedelta(days=11))
+        assert (got, last, stale, info) == (want, "2024-06", [], {"source": "FRED"}) and marker(d) == {"source": "FRED"}
+        stale, info = [], {}                                                                            # and now a shorter answer from FRED is a fault
+        got, last, _ = build_economy(cfg, cache_dir=d, fetch=behind, stale=stale, ahead=no_file, info=info, today=day + dt.timedelta(days=12))
+        assert (got, last) == (want, "2024-06") and sorted(stale) == sorted(STATES) and info == {"source": "FRED", "held": sorted(STATES)}
+
+
 if __name__ == "__main__":
     v, _ = weighted_change(CA, "2021-01", "2024-06", 0.55, nowcast=False)
     print(f"California 2024: {v:.9f} (paper 0.224461996)")
     test_table_a2(); test_nowcast_shift_full_data_is_identity(); test_dc_is_the_two_indexes_averaged()
     test_a_failed_read_uses_the_last_good_one(); test_fred_is_asked_again_after_a_server_error()
-    test_the_philadelphia_feds_own_file_when_fred_is_behind(); print("ok")
+    test_the_philadelphia_feds_own_file_when_fred_is_behind()
+    test_a_series_is_checked_before_it_is_used_or_saved(); test_a_read_cannot_lose_a_month_or_leap_alone()
+    test_every_state_is_judged_over_the_same_months(); test_fred_behind_the_philadelphia_feds_file_is_not_a_fault(); print("ok")

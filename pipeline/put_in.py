@@ -21,7 +21,9 @@ How to use it:
     points), or --dem-column and --rep-column (two columns of each party's share of all votes).
     Add what the authors give themselves, if they do: --national 51.2 --electoral-votes 289 --chance 0.61
  3. Read what it prints. It checks that all 50 states are there, that the numbers look like Democratic shares
-    (they must follow the 2024 results closely), and shows how far they sit from the site's own run.
+    (they must follow the 2024 results closely), and shows how far they sit from the site's own run. It stops if
+    the publication day has not come or is not before Election Day, or if a national share, an electoral vote
+    count or a chance that is given cannot be one.
  4. Commit the file it wrote, pipeline/published/desart_2028.json. The next run uses it.
 
 What happens then (docs/combine.js): that half of every state's number is the published forecast, held at its
@@ -30,7 +32,9 @@ marked "site run". The District of Columbia and any state the authors leave out 
 and Nebraska's districts follow their state, as everywhere on the site. Deleting the file takes the forecast out.
 
 After August 6, 2028 the daily update has stopped, but a forecast put in late still replaces the stand-in for it:
-the first run after the file is committed redoes the posted forecast from the inputs frozen that day.
+the first run after the file is committed redoes the posted forecast from the inputs frozen that day. From Election
+Day on nothing is put in and the posted forecast is not redone. A file that is damaged, or is not a usable table, is
+never taken for a forecast that was removed: the run stops and says so, and what is posted stays as it is.
 """
 import argparse
 import csv
@@ -38,7 +42,6 @@ import datetime as dt
 import json
 import os
 import re
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -140,7 +143,10 @@ def check(states, results):
         raise SystemExit(f"Not a share of the vote: {', '.join(f'{k} {states[k]}' for k in odd)}")
     xs, ys = [results[k]["share"] for k in need], [states[k] for k in need]
     mx, my = sum(xs) / 50, sum(ys) / 50
-    r = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (sum((x - mx) ** 2 for x in xs) * sum((y - my) ** 2 for y in ys)) ** 0.5
+    spread = sum((y - my) ** 2 for y in ys)
+    if spread == 0:
+        raise SystemExit(f"Every state has the same number ({ys[0]}): not a table of state forecasts. Check the column (--column).")
+    r = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (sum((x - mx) ** 2 for x in xs) * spread) ** 0.5
     if r < -0.5:
         raise SystemExit(f"These run opposite to the 2024 results (correlation {r:.2f}), so they look like Republican "
                          "shares. Use --values rep, or --values margin if they are leads.")
@@ -188,6 +194,29 @@ def summary(states, results, model=None):
     return lines
 
 
+def check_details(published, today, election_day, national=None, electoral_votes=None, chance=None):
+    """Stop (SystemExit) if what is said about the publication cannot be true: a publication day that is not a date, has
+    not come yet, or is not before Election Day (the Method page: only a forecast published before the election
+    replaces the site's own run); a national share outside 0 to 100; electoral votes outside 0 to 538; a chance
+    outside 0 to 1. pipeline/update.py makes the same checks when it reads the file (load_published)."""
+    try:
+        day = dt.date.fromisoformat(published)
+    except ValueError:
+        raise SystemExit(f"--published {published}: not a date (YYYY-MM-DD)") from None
+    if day > today:
+        raise SystemExit(f"--published {published} is in the future (today is {today}). It is the day the authors made the forecast public.")
+    if day >= election_day:
+        raise SystemExit(f"--published {published} is not before Election Day ({election_day}): a forecast is published before the election.")
+    if today >= election_day:
+        raise SystemExit(f"The election was on {election_day}. The posted forecast is not changed after it, so nothing was put in.")
+    if national is not None and not 0 < national < 100:
+        raise SystemExit(f"--national {national}: the Democratic share of the two-party vote, between 0 and 100")
+    if electoral_votes is not None and not 0 <= electoral_votes <= 538:
+        raise SystemExit(f"--electoral-votes {electoral_votes}: between 0 and 538")
+    if chance is not None and not 0 <= chance <= 1:
+        raise SystemExit("--chance is between 0 and 1")
+
+
 def build(model, states, published, url=None, title=None, authors=None, short=None, national=None,
           electoral_votes=None, chance=None, read_from="table", note=None, put_in=None):
     dt.date.fromisoformat(published)
@@ -223,16 +252,18 @@ def main(argv=None):
     ap.add_argument("--note", help="one plain sentence for the Method page, if something needs saying")
     ap.add_argument("--year", type=int)
     ap.add_argument("--out", help="write here instead of pipeline/published/")
+    ap.add_argument("--today", help="the day it is put in, YYYY-MM-DD (default: today; the tests of later years set it)")
     a = ap.parse_args(argv)
-    if a.chance is not None and not 0 <= a.chance <= 1:
-        sys.exit("--chance is between 0 and 1")
 
     results = json.load(open(os.path.join(HERE, "results_2024.json")))
-    year = a.year or json.load(open(os.path.join(HERE, "config.json")))["election"]["year"]
+    election = json.load(open(os.path.join(HERE, "config.json")))["election"]
+    year = a.year or election["year"]
+    today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
+    check_details(a.published, today, dt.date.fromisoformat(election["election_day"]), a.national, a.electoral_votes, a.chance)
     states, notes = read_table(a.table, results, a.values, a.column, a.dem_column, a.rep_column)
     notes += check(states, results)
     doc = build(a.model, states, a.published, a.url, a.title, a.authors, a.short, a.national, a.electoral_votes,
-                a.chance, a.read_from, a.note)
+                a.chance, a.read_from, a.note, put_in=today.isoformat())
     path = a.out or os.path.join(HERE, "published", f"{a.model}_{year}.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:

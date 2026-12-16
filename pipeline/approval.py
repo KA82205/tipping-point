@@ -27,6 +27,21 @@ import re
 import urllib.parse
 import urllib.request
 
+from candidates import same_person
+
+
+class FeedError(Exception):
+    """A read that cannot be taken for the whole feed: not in the feed's form, cut off, or going round in a circle."""
+
+
+class CutOff(FeedError):
+    """A read that ended with fewer polls than the feed's own count of them. What was read is kept in .rows: if the
+    feed goes on answering that way, it is the count that is wrong, and the caller may come to take the read."""
+
+    def __init__(self, said, rows):
+        super().__init__(said)
+        self.rows = rows
+
 
 def fetch_votehub(url):
     """VoteHub returns a plain list of polls (older docs show {"polls": [...]}); accept both."""
@@ -55,26 +70,36 @@ def _first(d, *keys):
     return None
 
 
-def _normalize_pollresults(res):
+def _num(x):
+    """A figure as a number, or None when it is not one (a word, nothing at all, not finite)."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _normalize_pollresults(res, subject="Donald Trump"):
     """PollResults.org (NYT poll data): camelCase fields, dates like '11/9/26', and each poll
     holds questions -> answers [{politician, yes, no}]. A poll often reports the same question for more
     than one group of people. Returns one VoteHub-shaped dict per group, all adults first (the group the
     paper's surveys describe), then registered, then likely voters; [] if there is nothing to read.
-    A question put to part of the sample only (one party's voters, say) is not a national figure and is skipped."""
+    A question put to part of the sample only (one party's voters, say) is not a national figure and is skipped.
+    subject: the president. An answer counts only when it names him (under any spelling, candidates.same_person): one
+    that names nobody, or somebody else of the same family name, is not his approval rating."""
     rank = {"a": 0, "rv": 1, "lv": 2, "v": 3}
     by_pop = {}
     for q in _first(res, "questions") or []:
         if str(_first(q, "subpopulation") or "").strip():
             continue
         for a in _first(q, "answers") or []:
-            who = str(_first(a, "politician", "subject") or "")
-            if who and "trump" not in who.lower():
+            if not same_person(_first(a, "politician", "subject"), subject):
                 continue
-            yes, no = _first(a, "yes", "approve", "pct"), _first(a, "no", "disapprove")
+            yes, no = _num(_first(a, "yes", "approve", "pct")), _num(_first(a, "no", "disapprove"))
             if yes is None or no is None:
                 continue
             pop = str(_first(q, "population") or "").lower()
-            by_pop.setdefault(pop, {"choice_yes": float(yes), "choice_no": float(no), "q": q})
+            by_pop.setdefault(pop, {"choice_yes": yes, "choice_no": no, "q": q})
     state = str(_first(res, "state") or "").upper()
     out = []
     for pop in sorted(by_pop, key=lambda p: rank.get(p, 9)):
@@ -96,17 +121,30 @@ def _normalize_pollresults(res):
 
 
 def fetch_pollresults(url, max_pages=10):
-    """Follow the cursor through up to max_pages pages of 100 polls (newest first)."""
-    out, cursor = [], None
+    """Follow the cursor through up to max_pages pages of 100 polls (newest first).
+    The read is refused (FeedError) when it cannot be the whole feed: a page that is not in the feed's form (no list of
+    results), a cursor that leads back to a page already read or on from an empty one, or, once the last page is in,
+    fewer polls than the feed's own count of them (its "total"; a few short is allowed, for a poll taken out while the
+    pages were being read). Reaching max_pages with pages still to come is not refused: the caller warns of it."""
+    out, cursor, seen, total = [], None, set(), None
     for _ in range(max_pages):
         full = f"{url}?limit=100" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else "")
         req = urllib.request.Request(full, headers={"User-Agent": "100-days-out-forecast/1.0"})
         with urllib.request.urlopen(req, timeout=30) as r:
             page = json.load(r)
-        out.extend(page.get("results", []))
+        if not isinstance(page, dict) or not isinstance(page.get("results"), list):
+            raise FeedError("a page without a list of results")
+        out.extend(page["results"])
+        if isinstance(page.get("total"), int) and not isinstance(page["total"], bool):
+            total = page["total"]
         cursor = page.get("cursor")
         if not cursor:
             break
+        if cursor in seen or not page["results"]:
+            raise FeedError(f"the pages go round in a circle after {len(out)} polls")
+        seen.add(cursor)
+    if not cursor and total is not None and len(out) < total - max(5, total // 50):
+        raise CutOff(f"cut off: {len(out)} polls read of the {total} the feed says it holds", out)
     return out
 
 
@@ -143,21 +181,60 @@ def _same_poll(p, q):
     return same_group and same_result and same_size
 
 
-def merge_polls(votehub, pollresults_raw):
+MAX_SAMPLE = 1_000_000     # no national poll has asked a million people; a sample size beyond it is a slip of the keys
+
+
+def believable(p, pos="approve", neg="disapprove"):
+    """None when a poll's figures can be a poll's; otherwise what is wrong with them, in a few words: a share below 0 or
+    over 100, the two shares adding to more than 102 (real polls reach 101 by rounding), or a sample size that is
+    negative, not a number, or beyond MAX_SAMPLE. A poll that gives no sample size, or gives 0, is still a poll: it
+    counts as 600 people, as it always has. A poll that lacks one of its two figures is not judged here: the averages
+    already pass over it. pos, neg: the two answers' names ("fav", "unfav" for favorability)."""
+    up, down = _pct(p.get("answers"), pos), _pct(p.get("answers"), neg)
+    for v in (up, down):
+        if v is not None and not 0 <= v <= 100:
+            return f"a share of {v:g}%"
+    if up is not None and down is not None and up + down > 102:
+        return f"shares that add to {up + down:g}%"
+    n = p.get("sample_size")
+    if n not in (None, "") and not isinstance(n, bool):
+        size = _num(n)
+        if size is None or size < 0 or size > MAX_SAMPLE:
+            return f"a sample size of {str(n)[:20]}"
+    return None
+
+
+def merge_polls(votehub, pollresults_raw, subject="Donald Trump", refused=None):
     """National polls from both sources, plus state polls. A poll is kept once for each group of people it
     reports (all adults, registered voters, likely voters), so its all-adults figures are never lost because
     one feed lists only its voters. A PollResults entry is left out when VoteHub already has that poll for
-    that group, whichever way the two feeds spell the pollster's name (see _same_poll)."""
+    that group, whichever way the two feeds spell the pollster's name (see _same_poll).
+    subject: the president. A VoteHub entry that names somebody else as its subject is left out, as a PollResults
+    answer is (_normalize_pollresults), and so is any entry whose figures cannot be a poll's (believable). Each entry
+    left out for either reason is added to `refused`, a list, when one is given: {"pollster", "end_date", "why"}."""
     national, state, kept = [], [], {}
 
     def add(p):
         national.append(p)
         kept.setdefault(_iso(p.get("end_date")), []).append(p)
 
+    def ok(p):
+        why = None
+        if not isinstance(p, dict):
+            p, why = {}, "not a poll record"
+        elif p.get("subject") not in (None, "") and not same_person(p["subject"], subject):
+            why = f"about {str(p['subject'])[:40]}"
+        else:
+            why = believable(p)
+        if why and refused is not None:
+            refused.append({"pollster": p.get("pollster"), "end_date": _iso(p.get("end_date")), "why": why})
+        return not why
+
     for p in votehub:
-        add(p)
+        if ok(p):
+            add(p)
     for raw in pollresults_raw:
-        rows = _normalize_pollresults(raw)
+        rows = [p for p in _normalize_pollresults(raw, subject) if ok(p)] if isinstance(raw, dict) else []
         if rows and rows[0]["state"]:
             state.append(rows[0])
             continue
@@ -168,9 +245,11 @@ def merge_polls(votehub, pollresults_raw):
 
 
 def _pct(answers, choice):
-    for a in answers or []:
-        if str(a.get("choice", "")).lower().startswith(choice) and a.get("pct") is not None:
-            return float(a["pct"])
+    for a in answers if isinstance(answers, list) else []:
+        if isinstance(a, dict) and str(a.get("choice", "")).lower().startswith(choice) and a.get("pct") is not None:
+            v = _num(a["pct"])
+            if v is not None:
+                return v
     return None
 
 
@@ -228,7 +307,8 @@ def sources_average(polls, start, end, sources, min_sources=2, half_life_days=14
     YouGov, Verasight, AP-NORC and Gallup in 2024), each by its figures for all adults and weighted as national_average
     weights them. With fewer than min_sources of them in the window, every poll of all adults counts instead. The
     result also carries "sources", the ones found in the window, and "fallback", whether every poll of all adults was
-    used."""
+    used. The count that is held against min_sources is of surveys, not of spellings: a survey the two feeds name
+    differently ("YouGov", "YouGov Poll") is one (sources_found)."""
     keys = {pollster_key(s) for s in sources}
     mine = [p for p in polls if pollster_key(p.get("pollster")) in keys]
     found, r = [], None
@@ -237,12 +317,17 @@ def sources_average(polls, start, end, sources, min_sources=2, half_life_days=14
         found = sorted({x["pollster"] for x in r["polls"]})
     except RuntimeError:
         pass
-    if r is None or len(found) < min_sources:
+    if r is None or sources_found(found) < min_sources:
         r = national_average(polls, start, end, half_life_days, populations=["a"], pooled=pooled)
         r.update(sources=found, fallback=True)
         return r
     r.update(sources=found, fallback=False)
     return r
+
+
+def sources_found(names):
+    """How many different surveys a list of pollster names holds, each counted once however it is spelled."""
+    return len({pollster_key(n) for n in names or []})
 
 
 def window_for(cfg, today):
@@ -357,9 +442,17 @@ def state_approval(cfg, national, results2024, csv_path=None, state_polls=None, 
     if a["state_source"] == "csv":
         path = csv_path or os.path.join(os.path.dirname(__file__), "state_approval.csv")
         with open(path) as f:
-            raw = {r["state"].strip().upper(): float(r["approve"]) for r in csv.DictReader(f)}
+            listed = [(r["state"].strip().upper(), float(r["approve"])) for r in csv.DictReader(f)]
+        raw = dict(listed)
         if "DC" not in raw:
             raise ValueError("state_approval.csv needs all 50 states and DC")
+        # The file is written by pipeline/civiqs.py, which checks the figures before it writes them. Read here it is
+        # checked again, so that a line changed by hand cannot pass: no state twice, every figure a share from 0 to 100.
+        twice = sorted({s for s, _ in listed if sum(1 for t, _ in listed if t == s) > 1})
+        odd = sorted(s for s, v in raw.items() if not 0 < v < 100)
+        if twice or odd:
+            raise ValueError("state_approval.csv: " + "; ".join(x for x in (twice and f"listed twice: {', '.join(twice)}",
+                                                                           odd and f"not a share from 0 to 100: {', '.join(odd)}") if x))
         # The national figure is an average of polls of all adults, and a national poll of adults is the average
         # of the states weighted by their adult populations. So that is the average the state figures are centred
         # on, not the one weighted by votes cast (which sat 0.14 points higher in November 2026).

@@ -78,6 +78,22 @@ def refresh_civiqs_state_approval(csv_path, cache_path, offline=False, fixture=N
     return info
 
 
+def in_words(day):
+    """'2028-07-30' -> 'July 30, 2028'; '2028-05' -> 'May 2028'. For the sentences the site shows as they are."""
+    d = dt.date.fromisoformat(day if len(day) == 10 else day + "-01")
+    return f"{d:%B} {d.day}, {d.year}" if len(day) == 10 else f"{d:%B} {d.year}"
+
+
+def days_old(as_of, today, limit):
+    """How many days before `today` a copy kept up by hand was taken, when that is more than `limit`; otherwise None
+    (and None when the copy has no date that can be read)."""
+    try:
+        age = (today - dt.date.fromisoformat(as_of)).days
+    except (TypeError, ValueError):
+        return None
+    return age if age > limit else None
+
+
 DISTRICTS = {"ME1": "ME", "ME2": "ME", "NE1": "NE", "NE2": "NE", "NE3": "NE"}
 
 
@@ -148,10 +164,22 @@ def slug(name):
 MODELS = ("enns", "desart")
 
 
-def load_published(cfg, results, folder=None):
+class PublishedError(Exception):
+    """A published forecast's file is there but cannot be read (damaged, or not JSON): not the same as taken out."""
+
+
+def load_published(cfg, results, folder=None, today=None, unused=None):
     """{"desart": {...}, "enns": {...}} for the authors' published forecasts that have been put in; {} before any.
     Each has "states": {abbr: Democratic share of the two-party vote} and what is known about the publication.
-    A file that cannot be used is skipped with a warning, and the site's own run of that model stays in."""
+    Three cases are told apart:
+      - no file: that forecast is not in (or was taken out by deleting its file);
+      - a file that can be read but is not a usable forecast (a state missing, a number that is not a share of the
+        vote, a publication day in the future or not before Election Day, an impossible national share or electoral
+        vote count): skipped with a warning, and the site's own run of that model stays in. `unused`, a dict when
+        given, is told why, by model;
+      - a file that cannot be read at all: PublishedError. A damaged file is not a forecast taken out, and the caller
+        must not go on as if it were.
+    today: the day of the run, for the publication day; without it only the day's form is checked."""
     out, need = {}, [k for k in results if len(k) == 2 and k != "DC"]
     for model in MODELS:
         path = os.path.join(folder or os.path.join(HERE, "published"), f"{model}_{cfg['election']['year']}.json")
@@ -160,15 +188,29 @@ def load_published(cfg, results, folder=None):
         try:
             with open(path, encoding="utf-8") as f:
                 d = json.load(f)
+            if not isinstance(d, dict) or not isinstance(d.get("states"), dict):
+                raise ValueError("no table of states in it")
+        except (OSError, ValueError) as e:
+            raise PublishedError(f"{os.path.relpath(path, ROOT)} could not be read ({type(e).__name__}: {e})") from e
+        try:
             st = {k: float(v) for k, v in d["states"].items() if k in results and len(k) == 2}
             missing = [k for k in need if k not in st]
             odd = [k for k, v in st.items() if not 0 < v < 100]
             if missing or odd:
                 raise ValueError(f"missing {missing}" if missing else f"not a share of the vote: {odd}")
-            dt.date.fromisoformat(d["published"])
+            day = dt.date.fromisoformat(d["published"])
+            if today and day > today:
+                raise ValueError(f"its publication day, {day}, has not come")
+            if day >= dt.date.fromisoformat(cfg["election"]["election_day"]):
+                raise ValueError(f"published {day}, not before Election Day")
+            for key, lo, hi in (("national", 0, 100), ("electoral_votes", 0, 538), ("p_dem_win", 0, 1)):
+                if d.get(key) is not None and not (isinstance(d[key], (int, float)) and not isinstance(d[key], bool) and lo <= d[key] <= hi):
+                    raise ValueError(f"{key} of {d[key]!r} is not between {lo} and {hi}")
             out[model] = {**{k: v for k, v in d.items() if not k.startswith("_") and k != "states"}, "states": st}
         except Exception as e:  # noqa: BLE001
             print(f"WARNING: {os.path.relpath(path, ROOT)} was not used ({e}); the site's own run of that model stays in")
+            if unused is not None:
+                unused[model] = str(e)
     return out
 
 
@@ -233,14 +275,24 @@ def own_runs(out, extra):
             "states": state_rows(res, extra)}
 
 
-def final_forecast(payload, out, tickets, desart_final, day, published, updated=None):
+def final_forecast(payload, out, tickets, desart_final, day, published, updated=None, notes=None):
     """The forecast as posted: the Nowcast as it stands on the publish day. Each half is the authors' own published
-    forecast or, where that is not out, the site's own run standing in for it; "sources" says which."""
+    forecast or, where that is not out, the site's own run standing in for it; "sources" says which.
+    "desart_polls" describes the polls the site's own run of the long-range model read: the October 2027 polls as they
+    were fixed ("fixed_on", the day they really were; "from_saved_copy" when the feed could not be read fresh that
+    day), or, if no poll of that month was ever read, the polls the Nowcast was still using ("fixed": false).
+    notes: plain sentences on anything the forecast went out without (a source not read that day, a month of the
+    economy not yet out); kept under "notes" when there are any, and shown with the forecast."""
     res = out["combined"]
+    polls = out["info"]["polls"]
+    if desart_final and desart_final.get("frozen") and desart_final.get("polls"):
+        ds = {"window": desart_final["window"], "n": len(desart_final["polls"]), "avg": polls and polls["avg"],
+              "fixed_on": desart_final.get("as_of"), **({"from_saved_copy": True} if desart_final.get("from_saved_copy") else {})}
+    else:
+        ds = {"window": (payload.get("h2h") or {}).get("window"), "n": polls["n"] if polls else 0, "avg": polls and polls["avg"], "fixed": False}
     final = {"published": day, "tickets": tickets,
              "approval": payload["approval"], "economy": payload["economy"], "vp": payload["vp"],
-             "desart_polls": {"window": desart_final["window"], "n": len(desart_final["polls"]),
-                              "avg": out["info"]["polls"] and out["info"]["polls"]["avg"]},
+             "desart_polls": ds,
              "summary": {"pDemWin": res["pDemWin"], "pTie": res["pTie"], "demPopular": res["demPopular"],
                          "demEvPoint": sum(s["ev"] for s in res["states"] if s["demShare"] > 50)},
              "models": {"enns": brief(out["enns"]), "desart": brief(out["desart"])},
@@ -251,6 +303,8 @@ def final_forecast(payload, out, tickets, desart_final, day, published, updated=
              "published_id": published_id(published)}
     if updated:
         final["updated"] = updated
+    if notes:
+        final["notes"] = list(notes)
     return final
 
 
@@ -266,7 +320,26 @@ def late_put_in(cfg, results, today, log_dir=None):
     frozen_dir = os.path.join(HERE, "frozen")
     fc_path, in_path = os.path.join(frozen_dir, "forecast_2028.json"), os.path.join(frozen_dir, "nowcast_2028.json")
     final = json.load(open(fc_path))
-    published = load_published(cfg, results)
+    # The forecast is a forecast of the election: from Election Day on, nothing replaces what was posted, whatever is
+    # put in, taken out or damaged in pipeline/published.
+    over = today >= dt.date.fromisoformat(cfg["election"]["election_day"])
+    unused = {}
+    try:
+        published = load_published(cfg, results, today=today, unused=unused)
+    except PublishedError as e:          # a file that is there and cannot be read: never taken for one that was removed
+        if not over:
+            raise
+        print(f"WARNING: {e}; the posted forecast is not changed after Election Day in any case")
+        return False
+    if over:
+        if unused or published_id(published) != final.get("published_id", ""):
+            print(f"WARNING: the files in pipeline/published are not the ones the posted forecast was made from; from Election Day "
+                  f"({cfg['election']['election_day']}) on, the posted forecast is not redone")
+        return False
+    # A file that is there but is not a usable forecast changes nothing, in either direction: the posted forecast is
+    # redone only for a forecast that can be used, or for a file deliberately removed.
+    if unused:
+        raise PublishedError("; ".join(f"pipeline/published/{m}_{cfg['election']['year']}.json is not a usable forecast ({why})" for m, why in unused.items()))
     if published_id(published) == final.get("published_id", ""):
         return False
     if not os.path.exists(in_path):
@@ -282,8 +355,8 @@ def late_put_in(cfg, results, today, log_dir=None):
     out = run_models({"N": payload, **sim, "own": bool(published)})
     extra = {s["abbr"]: {"approve": s.get("approve"), "econ": s.get("econ")} for s in payload["states"] if len(s["abbr"]) == 2}
     res, _ = results_into(payload, out, extra)
-    final = final_forecast(payload, out, payload["tickets"], payload["desart_final"], final["published"], published,
-                           updated=today.isoformat())
+    final = final_forecast(payload, out, payload["tickets"], payload.get("desart_final"), final["published"], published,
+                           updated=today.isoformat(), notes=final.get("notes"))
     json.dump(final, open(fc_path, "w"), indent=1)
     json.dump({"sim": sim, "payload": payload}, open(in_path, "w"))
     write_js("forecast.js", "The final 2028 forecast, frozen on its publish day. Do not edit.", "FORECAST", final)
@@ -305,12 +378,93 @@ RELEASE_HOURS = (8, 9, 10, 11)     # Monday to Friday
 FALLBACK_HOURS = (14, 20)          # every day
 
 
-def read_poll_feeds(cfg, fx, cache, degraded):
+FEED_HOLD_DAYS = 7     # a feed that has answered with far fewer polls than before for this long is taken at its word
+FEED_KEEPS = 0.9       # a read must hold this share of the polls in the last good copy to replace it
+
+
+def _poll_ids(rows):
+    return {str(r.get("id") or r.get("pollId")) for r in rows or [] if isinstance(r, dict) and (r.get("id") or r.get("pollId"))}
+
+
+def _is_poll(r):
+    """Can this entry of a feed be read as a poll: a record with a day it ended and something that was asked?"""
+    if not isinstance(r, dict):
+        return False
+    try:
+        dt.date.fromisoformat(approval._iso(r.get("end_date") or r.get("endDate")))
+    except (TypeError, ValueError):
+        return False
+    asked = r.get("answers") if "answers" in r else r.get("questions")
+    return isinstance(asked, list) and bool(asked)
+
+
+def fresh_or_saved(name, fetch, path, wrap, today, marks, hold_days=FEED_HOLD_DAYS):
+    """Today's read of a poll feed if it can be trusted, and the last good copy of it (path, pipeline/cache) if not.
+    Returns (the feed's entries, why today's read was not used or None when it was).
+    A read is not trusted when it fails; when it is not a list of polls, or nothing in it can be read as one; or when
+    it looks short: empty, missing more than a tenth of the polls in the last good copy, or ending with fewer polls than
+    the feed's own count of them (approval.CutOff). A feed gains polls day by day and now and then drops one: an
+    answer with far fewer is a cut-off or half-built answer much more often than a feed that has really shed them. If
+    the feed goes on answering short for hold_days it is taken at its word (marks, a dict kept in
+    pipeline/cache/feeds.json, holds the day it began). Only a trusted read replaces the last good copy, so a bad
+    answer never costs the copy; without a copy there is nothing to fall back on and a short read stands as it is.
+    wrap: the key the copy keeps its list under."""
+    last = None
+    if path and os.path.exists(path):
+        try:
+            last = (json.load(open(path)) or {}).get(wrap)
+        except (ValueError, AttributeError):
+            last = None
+        if not isinstance(last, list):
+            last = None
+    # why: the read cannot be used today. doubt: it can be read but looks short, which now and then is the feed's own
+    # doing; such a read is held back, for hold_days at most.
+    why, doubt, rows, mark = None, None, None, marks.get(name) or {}
+    try:
+        rows = fetch()
+        if not isinstance(rows, list):
+            raise approval.FeedError("not a list of polls")
+    except approval.CutOff as e:      # fewer polls than the feed's own count of them
+        rows, doubt = e.rows, f"{e}"
+    except Exception as e:  # noqa: BLE001  (network faults come in many classes)
+        why, rows = f"{e}" or type(e).__name__, None
+    held = False
+    if rows is not None:
+        rows = [r for r in rows if isinstance(r, dict)]
+        good, had = sum(1 for r in rows if _is_poll(r)), _poll_ids(last)
+        if rows and not good:
+            why = f"none of its {len(rows)} entries can be read as a poll"
+        elif doubt is None and had and len(had & _poll_ids(rows)) < FEED_KEEPS * len(had):
+            doubt = f"it holds {len(had & _poll_ids(rows))} of the {len(had)} polls in the last good copy"
+        if why is None and doubt and last:        # with nothing saved, a short read is better than none
+            since = dt.date.fromisoformat(mark.get("since") or today.isoformat())
+            if (today - since).days >= hold_days:
+                print(f"NOTE: {name}: {doubt}, as it has since {since}; the feed is taken at its word")
+            else:
+                why, held, marks[name] = doubt, True, {"since": since.isoformat(), "why": doubt}
+    if why is None:
+        marks.pop(name, None)
+        if path:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            json.dump({wrap: rows}, open(path, "w"))
+        return rows, None
+    if not held:
+        marks.pop(name, None)          # a read that failed outright is not a feed answering with fewer polls
+    return (last if last is not None else []), why
+
+
+def read_poll_feeds(cfg, fx, cache, degraded, today=None, how=None):
     """The poll feeds and the Wikipedia reader, live or from a folder of fixtures (fx). Returns (approval polls from
     VoteHub, approval polls from PollResults, the 2028 primary and head-to-head polls, whether those came from the last
     good copy, the Wikipedia reader or None for the live one, the favorability reader, the approval reader for another
-    subject). A feed that could not be read is named in `degraded`. Used by the whole run and by the live feed alike."""
+    subject). A feed that could not be read is named in `degraded`. Used by the whole run and by the live feed alike.
+    A live read of any feed that fails, or cannot be trusted (fresh_or_saved), is replaced by the last good copy of
+    that feed, and `how`, a dict when given, is told: how["approval"] lists the approval sources not read today, and
+    how["subjects"] the other subjects' feeds (the vice president's ratings) not read today."""
     pres_stale = False
+    how = how if how is not None else {}
+    how.setdefault("approval", []); how.setdefault("subjects", [])
+    today = today or dt.datetime.now(ZoneInfo("America/New_York")).date()
     if fx:
         def fx_json(name, default=None):
             p = os.path.join(fx, name)
@@ -330,65 +484,126 @@ def read_poll_feeds(cfg, fx, cache, degraded):
             return fx_json(f"appr_{subject_slug}.json", [])
         pres_raw = (fx_json("pollresults_president.json", {}) or {}).get("results", [])
         return polls, pr_raw, pres_raw, pres_stale, wiki, fav, appr
-    polls = approval.fetch_votehub(cfg["approval"]["votehub_url"])
+    # What each feed has been doing (fresh_or_saved): kept between runs beside the saved copies.
+    marks_path = os.path.join(cache, "feeds.json")
     try:
+        marks = json.load(open(marks_path)) if os.path.exists(marks_path) else {}
+    except ValueError:
+        marks = {}
+    before = json.dumps(marks, sort_keys=True)
+
+    def keep_marks():
+        nonlocal before
+        if json.dumps(marks, sort_keys=True) != before and (marks or os.path.exists(marks_path)):
+            os.makedirs(cache, exist_ok=True)
+            json.dump(marks, open(marks_path, "w"), sort_keys=True)
+            before = json.dumps(marks, sort_keys=True)
+
+    # The president's approval polls. Either source can fail on its own: the other is still read today, and the last
+    # good copy of the one that failed stands in for it, so that an outage at one source does not move the average.
+    polls, why = fresh_or_saved("VoteHub approval polls", lambda: approval.fetch_votehub(cfg["approval"]["votehub_url"]),
+                                os.path.join(cache, "votehub.json"), "polls", today, marks)
+    if why:
+        print(f"WARNING: VoteHub approval polls fetch failed ({why}); using the last good copy ({len(polls)} polls)")
+        degraded.append("VoteHub approval polls"); how["approval"].append("VoteHub")
+
+    def pr_read():
         # Every approval poll of the term is read (about 1,200 by December 2026; up to 5,000), so that the weekly
         # history on the Latest data page is worked out from all of them. Ten pages, the limit until December 2026,
         # had begun to leave out the polls of early 2025. The models read only the polls in their window.
-        pr_raw = approval.fetch_pollresults(cfg["approval"]["pollresults_url"], max_pages=50)
-        if len(pr_raw) >= 5000:
+        rows = approval.fetch_pollresults(cfg["approval"]["pollresults_url"], max_pages=50)
+        if len(rows) >= 5000:
             print("WARNING: the PollResults approval feed filled all 50 pages; older polls may be missing")
-    except Exception as e:  # second source is optional
-        print(f"WARNING: PollResults fetch failed ({e}); continuing with VoteHub only")
-        pr_raw = []
-        degraded.append("PollResults approval polls")
+        return rows
+    pr_raw, why = fresh_or_saved("PollResults approval polls", pr_read, os.path.join(cache, "pollresults.json"), "results", today, marks)
+    if why:
+        print(f"WARNING: PollResults fetch failed ({why}); using the last good copy ({len(pr_raw)} records)")
+        degraded.append("PollResults approval polls"); how["approval"].append("PollResults")
     wiki = None
 
+    # The approval and favorability polls of another subject (the vice president, for the adjustment; the president's
+    # favorability beside his). Each is saved like the feeds above, so that a failed read is not taken for a subject
+    # nobody has polled.
     def _subject(kind, key):
         def get(subject_slug):
-            try:
-                return approval.fetch_votehub(cfg["approval"][key].format(slug=subject_slug))
-            except Exception as e:
-                print(f"WARNING: {kind} fetch for {subject_slug} failed ({e})")
-                degraded.append(f"VoteHub {kind} polls")
-                return []
+            name = f"VoteHub {kind} polls of {subject_slug}"
+            rows, why = fresh_or_saved(name, lambda: approval.fetch_votehub(cfg["approval"][key].format(slug=subject_slug)),
+                                       os.path.join(cache, f"votehub_{kind}_{subject_slug}.json"), "polls", today, marks)
+            keep_marks()
+            if why:
+                print(f"WARNING: {kind} fetch for {subject_slug} failed ({why}); using the last good copy ({len(rows)} polls)")
+                degraded.append(f"VoteHub {kind} polls"); how["subjects"].append(f"{kind} of {subject_slug}")
+            return rows
         return get
     fav = _subject("favorability", "votehub_fav_url")
     appr = _subject("approval", "votehub_subject_approval_url")
+
     # 2028 primary and head-to-head polls. Up to 3,000 records are read (the feed holds about 200 today).
-    # If today's read fails or comes back empty, yesterday's copy is used, so the polls model does not
-    # drop out of the Nowcast for a day; polls still age out of the window as usual.
-    pres_cache = os.path.join(cache, "pollresults_president.json")
-    try:
-        pres_raw = approval.fetch_pollresults(cfg["approval"]["pollresults_president_url"], max_pages=30)
-        if len(pres_raw) >= 3000:
+    # If today's read fails, comes back empty or cannot be trusted, the last good copy is used, so the polls model does
+    # not drop out of the Nowcast for a day; polls still age out of the window as usual.
+    def pres_read():
+        rows = approval.fetch_pollresults(cfg["approval"]["pollresults_president_url"], max_pages=30)
+        if len(rows) >= 3000:
             print("WARNING: the PollResults 2028 feed filled all 30 pages; older polls may be missing")
-    except Exception as e:
-        print(f"WARNING: PollResults 2028 polls fetch failed ({e})")
-        pres_raw = []
-    if not pres_raw and os.path.exists(pres_cache):
-        pres_raw = (json.load(open(pres_cache)) or {}).get("results", [])
+        return rows
+    pres_raw, why = fresh_or_saved("PollResults 2028 polls", pres_read, os.path.join(cache, "pollresults_president.json"), "results", today, marks)
+    if why:
+        print(f"WARNING: PollResults 2028 polls fetch failed ({why})")
         pres_stale = bool(pres_raw)
-        print(f"WARNING: using the last good copy of the PollResults 2028 polls ({len(pres_raw)} records)")
+        if pres_stale:
+            print(f"WARNING: using the last good copy of the PollResults 2028 polls ({len(pres_raw)} records)")
     if pres_stale or not pres_raw:
         degraded.append("PollResults 2028 polls")
-    os.makedirs(cache, exist_ok=True)
-    json.dump({"polls": polls}, open(os.path.join(cache, "votehub.json"), "w"))
-    json.dump({"results": pr_raw}, open(os.path.join(cache, "pollresults.json"), "w"))
-    json.dump({"results": pres_raw}, open(os.path.join(cache, "pollresults_president.json"), "w"))
+    keep_marks()
     return polls, pr_raw, pres_raw, pres_stale, wiki, fav, appr
 
 
-def off_list(rows, listed, hh, wiki):
-    """People in matchups who are off the candidate list, with home states for the home-state effect."""
+def off_list(rows, listed, hh, wiki, known=None, failed=None):
+    """People in matchups who are off the candidate list, with home states for the home-state effect.
+    known, failed: the home states read before and the articles not read today (candidates.home_state_of)."""
     out = []
     for party, key in (("D", "d"), ("R", "r")):
         for name in sorted({m[key] for m in rows} - {n for p, n in listed if p == party}):
             st = hh.get("home_states", {}).get(name)   # set by hand where Wikipedia's infobox misleads
             if not st:
-                st, _src = candidates.home_state_of(name, [], wiki)
+                st, _src = candidates.home_state_of(name, [], wiki, known, failed)
             out.append({"name": name, "party": party, "state": st})
     return out
+
+
+def wiki_memory(cache):
+    """What Wikipedia said the last time it was read (pipeline/cache/wikipedia.json): the home states found for people
+    who are not on the candidate list, the tickets and the sitting vice president. A test run keeps none."""
+    path = os.path.join(cache, "wikipedia.json") if cache else None
+    mem = {}
+    if path and os.path.exists(path):
+        try:
+            mem = json.load(open(path)) or {}
+        except ValueError:
+            mem = {}
+    mem.setdefault("home_states", {})
+    return mem, path, json.dumps(mem, sort_keys=True)
+
+
+def keep_wiki_memory(mem, path, before):
+    if path and json.dumps(mem, sort_keys=True) != before and (os.path.exists(path) or mem.get("home_states") or mem.get("last")):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(mem, open(path, "w"), sort_keys=True, indent=1)
+
+
+def who_is_running(cfg, wiki, mem, today, degraded):
+    """The tickets and the sitting vice president as Wikipedia has them today, with what a failed or blanked read would
+    have lost put back from the last good one (candidates.keep_last). Returns (the reading, the articles not read)."""
+    failed = []
+    detected = candidates.detect(cfg, fetch=wiki, known=mem["home_states"], failed=failed)
+    detected, _held = candidates.keep_last(detected, mem.get("last"), today, cfg["candidates"].get("nominee_hold_days", 3))
+    for n in detected["notes"]:
+        print("WARNING:", n)
+    if detected["notes"]:
+        degraded.append("Wikipedia")
+    if detected.get("dem") or detected.get("rep") or detected.get("sitting_vp") or mem.get("last"):
+        mem["last"] = {"dem": detected.get("dem") or {}, "rep": detected.get("rep") or {}, "sitting_vp": detected.get("sitting_vp")}
+    return detected, failed
 
 
 # --------------------------------------------------------------------------------------------- the live feed
@@ -459,14 +674,16 @@ def june_series(cfg, national_polls, today, rule):
     return out
 
 
-def live_feed(cfg, today, national_polls, rule, nat, window, mode, pooled, pres_raw, pres_stale, registry, tickets, sitting_vp, wiki, academic):
+def live_feed(cfg, today, national_polls, rule, nat, window, mode, pooled, pres_raw, pres_stale, registry, tickets, sitting_vp, wiki, academic,
+              appr_stale=(), known=None, failed=None):
     """What docs/live.js holds. The head-to-head polls are chosen exactly as the Nowcast chooses them
     (candidates.general_matchups, the same list of people, the same exclusions, the same number of days), except that the
-    window ends today whatever the day: it does not stop at the forecast day."""
+    window ends today whatever the day: it does not stop at the forecast day.
+    appr_stale: the approval sources whose polls are a last good copy's today; the feed says so under approval.stale."""
     hh = cfg.get("head_to_head", {})
     lo = today - dt.timedelta(days=hh.get("window_days", 180))
     barred = [cfg["election"]["incumbent_president"]] + hh.get("cannot_run", [])
-    rows, skipped = candidates.general_matchups(pres_raw, lo, today, approval._iso, registry, exclude=barred)
+    rows, skipped = candidates.general_matchups(pres_raw, lo, today, approval._iso, registry, exclude=barred, year=cfg["election"]["year"])
     listed = {(c["party"], c["name"]) for c in registry}
     return {
         "generated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -477,11 +694,11 @@ def live_feed(cfg, today, national_polls, rule, nat, window, mode, pooled, pres_
                      "window": [window[0].isoformat(), window[1].isoformat()], "pollsters": nat["pollsters"],
                      "mode": mode, "pooled": pooled, "populations": rule.get("populations"), "basis": cfg["approval"].get("national_basis"),
                      "sources": nat.get("sources"), "fallback": nat.get("fallback"), "gaps": gaps_brief(rule.get("gaps")),
-                     "june": june_series(cfg, national_polls, today, rule)},
+                     "june": june_series(cfg, national_polls, today, rule), **({"stale": sorted(appr_stale)} if appr_stale else {})},
         "tickets": tickets,
         "sitting_vp": sitting_vp,
         "h2h": {"window": [lo.isoformat(), today.isoformat()], "days": hh.get("window_days", 180), "polls": rows, "skipped": skipped,
-                "people": off_list(rows, listed, hh, wiki), "stale": pres_stale},
+                "people": off_list(rows, listed, hh, wiki, known, failed), "stale": pres_stale},
     }
 
 
@@ -496,14 +713,23 @@ def read_live():
         return None
 
 
-def write_live(feed, degraded=()):
+def write_live(feed, degraded=(), flag=True):
     """Write docs/live.js if what it holds has changed (the time it was built is not a change). What could not be read
     this hour keeps its last good value: the polls if the poll feed was not read, the nominees if Wikipedia was not.
+    Polls carried over are marked as such (h2h.stale; approval.stale names the approval sources not read), so that
+    whoever reads the feed is told what the Nowcast's own page is told.
+    flag: False on a run that is not going to publish (an hourly check that stops because a source was not read, the
+    published Nowcast standing). The marks are then left as the feed had them: a fault that passes within the hour
+    does not rewrite the feed twice, once to say so and once to take it back. A run that publishes sets them.
     Returns True when the file was written."""
     was = read_live()
     if was:
         if "PollResults 2028 polls" in degraded:
-            feed["h2h"] = was["h2h"]
+            feed["h2h"] = {**was["h2h"], "stale": True} if flag else was["h2h"]
+        if not flag:
+            feed["approval"].pop("stale", None)
+            if (was.get("approval") or {}).get("stale"):
+                feed["approval"]["stale"] = was["approval"]["stale"]
         if "Wikipedia" in degraded:
             feed["tickets"], feed["sitting_vp"] = was.get("tickets"), was.get("sitting_vp")
     same = lambda d: {k: v for k, v in d.items() if k != "generated_at"}
@@ -516,10 +742,10 @@ def write_live(feed, degraded=()):
 def live_only(cfg, results, today, fx, final):
     """After the forecast is posted the models are not run again, but the sources are still read and the live feed still
     written. Returns True when the feed changed."""
-    degraded = []
+    degraded, how = [], {}
     cache = None if fx else os.path.join(HERE, "cache")
-    polls, pr_raw, pres_raw, pres_stale, wiki, _fav, _appr = read_poll_feeds(cfg, fx, cache, degraded)
-    national_polls, _state_polls = approval.merge_polls(polls, pr_raw)
+    polls, pr_raw, pres_raw, pres_stale, wiki, _fav, _appr = read_poll_feeds(cfg, fx, cache, degraded, today, how)
+    national_polls, _state_polls = approval.merge_polls(polls, pr_raw, cfg["election"]["incumbent_president"])
     w_lo, w_hi = today - dt.timedelta(days=cfg["approval"]["nowcast_window_days"]), today
     rule = approval_basis(cfg, national_polls, w_hi)
     was = read_live()
@@ -532,23 +758,39 @@ def live_only(cfg, results, today, fx, final):
             return False
         nat = {"approve": was["approval"]["approve"], "disapprove": was["approval"]["disapprove"], "pollsters": was["approval"]["pollsters"]}
         w_lo, w_hi = (dt.date.fromisoformat(d) for d in was["approval"]["window"])
-    detected = candidates.detect(cfg, fetch=wiki)
+    mem, mem_path, mem_was = wiki_memory(cache)
+    detected, wiki_failed = who_is_running(cfg, wiki, mem, today, degraded)
     _codes, tickets, _vp_is_nominee = candidates.resolve(cfg, detected)
-    for n in detected["notes"]:
-        print("WARNING:", n)
-    if detected["notes"]:
-        degraded.append("Wikipedia")
     cc = cfg["candidates"]
     registry = json.load(open(os.path.join(HERE, "candidates.json")))["candidates"]
-    standing = candidates.primary_standing(pres_raw, today - dt.timedelta(days=cc.get("primary_window_days", 120)), today, approval._iso)
-    registry = candidates.merge_registry(registry, standing, fetch=wiki, min_pct=cc.get("primary_min_pct", 3), exclude=[cfg["election"]["incumbent_president"]])
+    standing = candidates.primary_standing(pres_raw, today - dt.timedelta(days=cc.get("primary_window_days", 120)), today, approval._iso, year=cfg["election"]["year"])
+    registry = candidates.merge_registry(registry, standing, fetch=wiki, min_pct=cc.get("primary_min_pct", 3), exclude=[cfg["election"]["incumbent_president"]],
+                                         known=mem["home_states"], failed=wiki_failed)
     academic = {"fixed": True, "since": final.get("published"), "updated": final.get("updated"), "sources": final.get("sources")}
     feed = live_feed(cfg, today, national_polls, rule, nat, (w_lo, w_hi), "nowcast", pooled, pres_raw, pres_stale, registry, tickets,
-                     detected.get("sitting_vp") or (was or {}).get("sitting_vp"), wiki, academic)
-    changed = write_live(feed, degraded)
+                     detected.get("sitting_vp") or (was or {}).get("sitting_vp"), wiki, academic, how["approval"], mem["home_states"], wiki_failed)
+    keep_wiki_memory(mem, mem_path, mem_was)
+    if wiki_failed:
+        print(f"WARNING: Wikipedia could not be read for {', '.join(sorted(set(wiki_failed)))}; the home states read before are kept")
+        degraded.append("Wikipedia")
+    # After the forecast is posted every run is of this kind. The first one of a day says what it could not read; a
+    # later one that day leaves the feed's marks as they are (write_live).
+    changed = write_live(feed, degraded, flag=(was or {}).get("as_of") != today.isoformat())
     print(f"The live feed: {len(feed['h2h']['polls'])} head-to-head polls through {today}, approval {feed['approval']['approve']:.1f}%, "
           f"nominees {[(feed['tickets'][s].get('president') or {}).get('name') for s in ('dem', 'rep')]}: " + ("written" if changed else "nothing new"))
     return changed
+
+
+def something_to_fix(el, today, polls_fixed):
+    """Is something waiting to be fixed for good today, so that every hour's run is made in full? The long-range
+    model's polls, from their freeze day through the days a stale feed is given to come back (freeze_retry_days), while
+    they are not fixed yet; and the final forecast, from its publish day until it is posted (after which the models are
+    not run at all). If the polls still cannot be fixed when those days are over (no poll of October 2027 was ever
+    read), the first run of each day goes on trying: the other hours are no longer made whole for it, which would
+    publish the same Nowcast every hour for months."""
+    freeze_day = dt.date.fromisoformat(el["desart_freeze_day"])
+    return bool((freeze_day <= today <= freeze_day + dt.timedelta(days=el.get("freeze_retry_days", 7)) and not polls_fixed)
+                or today >= dt.date.fromisoformat(el["publish_day"]))
 
 
 def economy_due(now, new_day, force=False):
@@ -567,7 +809,8 @@ def fingerprint(payload, cfg):
     sc = payload.get("scenario") or {}
     out["candidates and primary polls"] = h(sc.get("candidates"))
     out["model inputs"] = h({k: v for k, v in sc.items() if k != "candidates"})
-    used = {k for keys in named.values() for k in keys} | {"scenario", "generated_at"}
+    # "wikipedia_unread" says only that today's read failed and the last one was kept: what the models read is the same.
+    used = {k for keys in named.values() for k in keys} | {"scenario", "generated_at", "wikipedia_unread"}
     out["other inputs"] = h({k: v for k, v in payload.items() if k not in used})
     out["settings"] = h(daily_log.settings(cfg))
     out["code and data files"] = h(daily_log.file_ids())
@@ -604,7 +847,12 @@ def main():
     # The one exception is an author's forecast that comes out after that day (late_put_in).
     fc_posted = os.path.join(HERE, "frozen", "forecast_2028.json")
     if live and os.path.exists(fc_posted):
-        redone = late_put_in(cfg, results, today, args.log_dir)
+        trouble = None
+        try:
+            redone = late_put_in(cfg, results, today, args.log_dir)
+        except PublishedError as e:      # a damaged or unusable file: the posted forecast is left exactly as it is
+            redone, trouble = False, e
+            print(f"ERROR: {e}. The posted forecast was not changed.")
         if not redone:
             print("The final 2028 forecast is published; the Nowcast is frozen with it and the models are not run again.")
         # The polls, approval and the nominees are still read, for the live feed (docs/live.js) that The Margin reads.
@@ -614,22 +862,32 @@ def main():
             print(f"WARNING: the live feed was not written this hour ({type(e).__name__}: {e}); the last one stands")
             fed = False
         note("changed", "true" if (redone or fed) else "false")
+        if trouble:
+            sys.exit(1)                  # the run is marked as failed, so that the file gets looked at
         return
     # Is this the first run of the day? Is something waiting to be fixed for good (the long-range model's polls on
     # their freeze day, the final forecast on its publish day)? Either way the run goes through in full.
     hist_path = os.path.join(HERE, "history.json")
     last_day = max([h["date"] for h in (json.load(open(hist_path)) if os.path.exists(hist_path) else []) if h.get("v") == 5], default="")
     new_day = last_day < today.isoformat()
-    waiting = live and (
-        (today >= dt.date.fromisoformat(cfg["election"]["desart_freeze_day"]) and not os.path.exists(os.path.join(HERE, "frozen", "desart_2028.json")))
-        or today >= dt.date.fromisoformat(cfg["election"]["publish_day"]))
+    waiting = live and something_to_fix(cfg["election"], today, os.path.exists(os.path.join(HERE, "frozen", "desart_2028.json")))
     gated = not args.fixtures or args.gate_in_test       # a test run is never stopped for having nothing new, unless asked to be
     whole_run = bool(args.force or new_day or waiting)   # this run goes through whether or not anything is new
     registry = json.load(open(os.path.join(HERE, "candidates.json")))["candidates"]
     cache = os.path.join(HERE, "cache")
     pres_stale = False   # True when the 2028 polls come from the last good copy, not today's read
     degraded = []        # sources that could not be read fresh today; nothing is frozen for good on such a day
+    how = {}             # which feeds' polls are a last good copy's today (read_poll_feeds)
     fx = args.fixtures
+    # An author's own published 2028 forecast, once it is out and has been put in (pipeline/put_in.py). Read first: a
+    # file that is there but cannot be read stops the run before anything is written, so that a damaged file is never
+    # taken for a forecast that was taken out (the published Nowcast stands, and the run is marked as failed).
+    try:
+        published = load_published(cfg, results, today=today)
+    except PublishedError as e:
+        print(f"ERROR: {e}. Nothing was changed: the published Nowcast stands until the file can be read or is removed.")
+        note("changed", "false")
+        sys.exit(1)
 
     def fx_json(name, default=None):
         p = os.path.join(fx, name)
@@ -647,7 +905,7 @@ def main():
         if have_all and not economy_due(now, new_day, args.force or waiting):
             fred = lambda sid, key, start: [tuple(x) for x in json.load(open(os.path.join(cache, f"{sid}.json")))]  # noqa: E731
             print(f"The state economic indexes are not read from FRED at this hour ({now:%A %H:%M} Eastern); the last good read is used.")
-    polls, pr_raw, pres_raw, pres_stale, wiki, fav, appr = read_poll_feeds(cfg, fx, cache, degraded)
+    polls, pr_raw, pres_raw, pres_stale, wiki, fav, appr = read_poll_feeds(cfg, fx, cache, degraded, today, how)
 
     # State-by-state approval from Civiqs's public tracker (CSV source)
     state_info = None
@@ -663,6 +921,11 @@ def main():
         if not state_info["as_of"]:
             state_info["as_of"] = cfg["approval"].get("state_csv_as_of")
         state_info["gap_scale"] = float(cfg["approval"].get("state_gap_scale", 1.0))   # the size each state's gap counts at
+        # The copy is kept up by hand. Past state_max_age_days the site says so beside its date, and so does this run.
+        age = days_old(state_info["as_of"], today, cfg["approval"].get("state_max_age_days", 60))
+        if age:
+            state_info["old"] = True
+            print(f"WARNING: the copy of Civiqs's state approval is {age} days old (through {state_info['as_of']}); the state gaps are that old")
 
     # Economy and approval
     econ_stale = []
@@ -676,11 +939,15 @@ def main():
     elif fred is economy.fetch_fred:
         ahead = lambda: economy.read_philadelphia(f"{int(cfg['election']['term_start_month'][:4]) - 1}-12",  # noqa: E731
                                                   cfg["economy"].get("philadelphia_url", economy.PHILADELPHIA_URL))
-    econ, econ_last, econ_raw = economy.build_economy(cfg, None if fx else key, cache, fetch=fred, stale=econ_stale, ahead=ahead, info=econ_info)
+    econ, econ_last, econ_raw = economy.build_economy(cfg, None if fx else key, cache, fetch=fred, stale=econ_stale, ahead=ahead, info=econ_info, today=today)
     if econ_stale:
         degraded.append("FRED state indexes")
     w_lo, w_hi, mode = approval.window_for(cfg, today)
-    national_polls, state_polls = approval.merge_polls(polls, pr_raw)
+    left_out = []        # polls whose figures cannot be a poll's, or that are about somebody else (approval.merge_polls)
+    national_polls, state_polls = approval.merge_polls(polls, pr_raw, cfg["election"]["incumbent_president"], left_out)
+    if left_out:
+        print(f"WARNING: {len(left_out)} approval poll{'s were' if len(left_out) > 1 else ' was'} left out: "
+              + "; ".join(f"{x['pollster']} {x['end_date']} ({x['why']})" for x in left_out[:6]) + (" ..." if len(left_out) > 6 else ""))
     if pr_raw and not any(p.get("source") == "pollresults" for p in national_polls) and not state_polls:
         print(f"WARNING: could not read any of {len(pr_raw)} PollResults records; check pipeline/cache/pollresults.json")
     # The paper's window (June 1 - July 30, 2028) opens with no polls in it. While it is still open and fewer
@@ -695,7 +962,7 @@ def main():
         need = cfg["approval"].get("official_min_pollsters", 10)
         try:
             got = approval_average(rule, national_polls, w_lo, w_hi)
-            have = len(got["sources"]) if rule["kind"] == "paper" else got["pollsters"]
+            have = approval.sources_found(got["sources"]) if rule["kind"] == "paper" else got["pollsters"]
         except RuntimeError:
             have = 0
         if have < need:
@@ -732,20 +999,18 @@ def main():
     appr_trend.append({"d": w_hi.isoformat(), "a": round(nat["approve"], 1), "dis": round(nat["disapprove"], 1)})
     by_state, state_used = approval.state_approval(cfg, nat["approve"], results, state_polls=state_polls, window=(w_lo, w_hi))
 
-    # Who is running, home states, sitting VP
-    detected = candidates.detect(cfg, fetch=wiki)
+    # Who is running, home states, sitting VP. What Wikipedia said the last time it was read is kept (pipeline/cache),
+    # so that a day it cannot be read, or a page somebody has blanked, does not take a nominee or a home state away.
+    mem, mem_path, mem_was = wiki_memory(None if fx else cache)
+    detected, wiki_failed = who_is_running(cfg, wiki, mem, today, degraded)
     codes, tickets, vp_is_nominee = candidates.resolve(cfg, detected)
-    for n in detected["notes"]:
-        print("WARNING:", n)
-    if detected["notes"]:
-        degraded.append("Wikipedia")
 
     # Possible candidates, ordered by 2028 primary polling; new names are added automatically.
     cc = cfg["candidates"]
     p_lo = today - dt.timedelta(days=cc.get("primary_window_days", 120))
-    standing = candidates.primary_standing(pres_raw, p_lo, today, approval._iso)
+    standing = candidates.primary_standing(pres_raw, p_lo, today, approval._iso, year=cfg["election"]["year"])
     registry = candidates.merge_registry(registry, standing, fetch=wiki, min_pct=cc.get("primary_min_pct", 3),
-                                         exclude=[cfg["election"]["incumbent_president"]])
+                                         exclude=[cfg["election"]["incumbent_president"]], known=mem["home_states"], failed=wiki_failed)
 
     # VP gap: (sitting VP net approval) - (president net approval), from surveys that asked about both among the
     # same group of people; favorability if no approval polls
@@ -760,7 +1025,13 @@ def main():
         gap, gap_basis, gap_kind = vpc["vp_net"] - vpc["president_net"], "manual values in config.json", "approval"
     else:
         vp_slug, pres_slug = slug(sitting_vp), slug(cfg["election"]["incumbent_president"])
-        sources = {"approval": (appr(vp_slug), national_polls), "favorability": (fav(vp_slug), fav(pres_slug))}
+
+        def about(rows, who, pos, neg):
+            """A subject's polls as read, less any that are about somebody else or carry figures no poll can."""
+            return [p for p in rows or [] if isinstance(p, dict) and (p.get("subject") in (None, "") or candidates.same_person(p["subject"], who))
+                    and not approval.believable(p, pos, neg)]
+        sources = {"approval": (about(appr(vp_slug), sitting_vp, "approve", "disapprove"), national_polls),
+                   "favorability": (about(fav(vp_slug), sitting_vp, "fav", "unfav"), about(fav(pres_slug), cfg["election"]["incumbent_president"], "fav", "unfav"))}
         gap, gap_basis = None, "no approval or favorability polls of the vice president in the window"
         # Prefer job approval with 3 or more polls of the vice president, looking further back if
         # the usual window is thin; then favorability the same way; then whatever there is.
@@ -800,14 +1071,18 @@ def main():
     h_lo = h_hi - dt.timedelta(days=hh.get("window_days", 180))
     # Two-term presidents cannot be nominees, so hypothetical matchups naming them are left out.
     barred = [cfg["election"]["incumbent_president"]] + hh.get("cannot_run", [])
-    matchups, h_skipped = candidates.general_matchups(pres_raw, h_lo, h_hi, approval._iso, registry, exclude=barred)
+    h_refused = []      # pairings whose figures cannot be a poll's (candidates.general_matchups)
+    matchups, h_skipped = candidates.general_matchups(pres_raw, h_lo, h_hi, approval._iso, registry, exclude=barred, year=cfg["election"]["year"], refused=h_refused)
+    if h_refused:
+        print(f"WARNING: {len(h_refused)} head-to-head pairing{'s were' if len(h_refused) > 1 else ' was'} left out: "
+              + "; ".join(f"{x['pollster']} {x['date']} ({x['why']})" for x in h_refused[:6]) + (" ..." if len(h_refused) > 6 else ""))
     # People in those matchups who are not on the candidate list still count, as in DeSart's average.
     # Their home states (from Wikipedia) let the polls model spread the home-state effect to them too.
     listed = {(c["party"], c["name"]) for c in registry}
     h2h_people = None   # filled in below, once off_list is defined
     terms = (1 if cfg["election"]["incumbent_party"] == "D" else -1) * cfg["election"].get("incumbent_party_terms", 1)
 
-    h2h_people = off_list(matchups, listed, hh, wiki)
+    h2h_people = off_list(matchups, listed, hh, wiki, mem["home_states"], wiki_failed)
 
     # The polls model's half of the final forecast, as DeSart publishes it: head-to-head polls conducted in
     # October 2027, frozen a week later (Nov 7, 2027). Until then it is provisional; after, it never changes.
@@ -819,14 +1094,16 @@ def main():
     if os.path.exists(ds_path) and live:
         desart_final = json.load(open(ds_path))
     elif today >= ds_lo:
-        ds_rows, ds_skipped = candidates.general_matchups(pres_raw, ds_lo, ds_hi, approval._iso, registry, exclude=barred)
+        ds_rows, ds_skipped = candidates.general_matchups(pres_raw, ds_lo, ds_hi, approval._iso, registry, exclude=barred, year=cfg["election"]["year"])
         desart_final = {"window": [ds_lo.isoformat(), ds_hi.isoformat()], "polls": ds_rows, "skipped": ds_skipped,
-                        "people": off_list(ds_rows, listed, hh, wiki), "terms": terms, "as_of": today.isoformat(), "frozen": False}
+                        "people": off_list(ds_rows, listed, hh, wiki, mem["home_states"], wiki_failed), "terms": terms, "as_of": today.isoformat(), "frozen": False}
         if live and today >= dt.date.fromisoformat(el["desart_freeze_day"]):
             # Not frozen from a stale copy of the polls, unless the feed has been unreadable for a week.
             late = (today - dt.date.fromisoformat(el["desart_freeze_day"])).days >= el.get("freeze_retry_days", 7)
             if ds_rows and pres_raw and (not pres_stale or late):
                 desart_final["frozen"] = True
+                if pres_stale:      # fixed for good from the last good copy of the feed, after a week without a fresh read: the file says so
+                    desart_final["from_saved_copy"] = True
                 os.makedirs(frozen_dir, exist_ok=True)
                 json.dump(desart_final, open(ds_path, "w"), indent=1)
                 print(f"Froze the polls model's half of the final forecast: {len(ds_rows)} polls from {ds_lo} to {ds_hi}")
@@ -850,13 +1127,19 @@ def main():
                                                "pollsters": nat_all["pollsters"], "window": [d_lo.isoformat(), w_hi.isoformat()]},
                      "all_adjusted": nat_adj and {"approve": round(nat_adj["approve"], 1), "disapprove": round(nat_adj["disapprove"], 1),
                                                   "pollsters": nat_adj["pollsters"], "window": [d_lo.isoformat(), w_hi.isoformat()]},
-                     "state_data": state_info, "state_polls_used": state_used},
-        "economy": {"through": econ_last, "source": econ_info.get("source", "FRED"), "delta": cfg["economy"]["delta"], **econ_summary(econ_raw, econ_last)},
+                     "state_data": state_info, "state_polls_used": state_used,
+                     # Present only on a day a source's polls are its last good copy's (read_poll_feeds).
+                     **({"stale": sorted(how["approval"])} if how.get("approval") else {})},
+        "economy": {"through": econ_last, "source": econ_info.get("source", "FRED"), "delta": cfg["economy"]["delta"], **econ_summary(econ_raw, econ_last),
+                    # Present only when some states' figures are a last good read's because a fresh one could not be used.
+                    **({"held": econ_info["held"]} if econ_info.get("held") else {})},
         "tickets": tickets,
         "sitting_vp": sitting_vp,
         "vp": {"gap": None if gap is None else round(gap, 2), "kind": gap_kind, "basis": gap_basis, "applied": applied,
                "raw_gap": None if gap_raw is None else round(gap_raw, 2), "polls": gap_polls, "weight": round(gap_weight, 2),
-               "window": [g_lo.isoformat(), g_hi.isoformat()]},
+               "window": [g_lo.isoformat(), g_hi.isoformat()],
+               # Present only on a day the vice president's polls could not be read and are the last good copy's.
+               **({"stale": True} if how.get("subjects") else {})},
         "h2h": {"window": [h_lo.isoformat(), h_hi.isoformat()], "days": hh.get("window_days", 180),
                 "min_polls": hh.get("min_polls", 3), "terms": terms, "polls": matchups, "skipped": h_skipped,
                 "people": h2h_people, "stale": pres_stale},
@@ -874,10 +1157,16 @@ def main():
         },
     }
 
+    keep_wiki_memory(mem, mem_path, mem_was)
+    if wiki_failed:
+        print(f"WARNING: Wikipedia could not be read for {', '.join(sorted(set(wiki_failed)))}; the home states read before are kept")
+        degraded.append("Wikipedia")
+    if "Wikipedia" in degraded:
+        payload["wikipedia_unread"] = True      # for the page only (not an input: see fingerprint)
+
     # An author's own published 2028 forecast, once it is out and has been put in (pipeline/put_in.py), replaces
     # the site's own run of that model: DeSart's the long-range half, Enns and colleagues' the approval half.
     # The site's own runs are still computed and go to the daily record, so the two can be compared later.
-    published = load_published(cfg, results)
     if published:
         payload["published"], payload["model_sources"] = published, sources_of(published)
         print("Published forecasts in use: " + "; ".join(f"{m} ({p.get('short') or p.get('authors')}, published {p['published']})"
@@ -888,7 +1177,10 @@ def main():
     if live or fx:
         try:
             fed = write_live(live_feed(cfg, today, national_polls, rule, nat, (w_lo, w_hi), mode, pooled, pres_raw, pres_stale, registry, tickets, sitting_vp, wiki,
-                                       {"fixed": False, "since": None, "updated": None, "sources": sources_of(published)}), degraded)
+                                       {"fixed": False, "since": None, "updated": None, "sources": sources_of(published)},
+                                       how.get("approval") or (), mem["home_states"], []), degraded,
+                             flag=not (gated and not whole_run and any(d != "Wikipedia" for d in degraded)))
+            keep_wiki_memory(mem, mem_path, mem_was)
         except Exception as e:  # noqa: BLE001  the Nowcast is never at risk from the feed
             print(f"WARNING: the live feed was not written ({type(e).__name__}: {e}); the last one stands")
 
@@ -929,31 +1221,55 @@ def main():
     # By then its approval half uses polls conducted June 1 - July 30 (the paper's window) and its polls half the
     # frozen October 2027 set, so the Nowcast that day is each paper's forecast.
     fc_path = os.path.join(frozen_dir, "forecast_2028.json")
+    due = live and today >= dt.date.fromisoformat(el["publish_day"])
+    days_due = (today - dt.date.fromisoformat(el["publish_day"])).days
+    # The long-range half is ready when DeSart's own forecast is in or the October 2027 polls are fixed for the site's
+    # run of his model. If it is neither (no poll of that month was ever read), the forecast waits publish_retry_days
+    # for it like any other missing input, then goes out as the Nowcast stands, and says so.
+    ds_ready = "desart" in published or bool(desart_final and desart_final.get("frozen"))
     if live and os.path.exists(fc_path):
         final = json.load(open(fc_path))
-    elif (live and today >= dt.date.fromisoformat(el["publish_day"]) and desart_final and desart_final.get("frozen")
-          and "enns" not in published and econ_last < el["economy_end_month"]
-          and (today - dt.date.fromisoformat(el["publish_day"])).days < el.get("economy_wait_days", 7)):
+    elif due and not ds_ready and days_due < el.get("publish_retry_days", 3):
+        print("WARNING: the final forecast was NOT published today: the long-range half has neither DeSart's own forecast "
+              "nor polls from October 2027 fixed for it; will retry")
+        final = None
+    elif (due and "enns" not in published and econ_last < el["economy_end_month"]
+          and days_due < el.get("economy_wait_days", 7)):
         # The approval half is still the site's own run, and its economy runs to June of the election year. If June's
         # figures are not out yet, the forecast waits for them, checking every hour, then is published with what there is.
         until = dt.date.fromisoformat(el["publish_day"]) + dt.timedelta(days=el.get("economy_wait_days", 7))
         print(f"WARNING: the final forecast was NOT published today: the state economic indexes run only through {econ_last}, "
               f"not {el['economy_end_month']}, and the approval model is the site's own run; waiting for them until {until}")
         final = None
-    elif (live and today >= dt.date.fromisoformat(el["publish_day"]) and desart_final and desart_final.get("frozen")
-          and degraded and (today - dt.date.fromisoformat(el["publish_day"])).days < el.get("publish_retry_days", 3)):
+    elif due and degraded and days_due < el.get("publish_retry_days", 3):
         # A source could not be read today. The forecast is frozen for good, so it waits for a clean read
         # (the next run, or tomorrow's); after publish_retry_days it is published with what there is.
         print(f"WARNING: the final forecast was NOT published today: could not read {', '.join(sorted(set(degraded)))}; will retry")
         final = None
-    elif live and today >= dt.date.fromisoformat(el["publish_day"]) and desart_final and desart_final.get("frozen"):
+    elif due:
         # The Nowcast already runs the frozen October 2027 polls as DeSart publishes them, and any published
         # forecast that has been put in. The inputs are kept too, so that an author's forecast that comes out
         # after today can still replace the site's own run that stood in for it (late_put_in).
+        # Whatever the forecast goes out without is written into it, in plain words, and shown with it.
+        went_without = []
         if "enns" not in published and econ_last < el["economy_end_month"]:
             print(f"WARNING: the final forecast is published with the state economic indexes through {econ_last}: "
                   f"{el['economy_end_month']}'s figures were not out {el.get('economy_wait_days', 7)} days after the publish day")
-        final = final_forecast(payload, out, tickets, desart_final, today.isoformat(), published)
+            went_without.append(f"The state economic indexes run through {in_words(econ_last)}: the figures for {in_words(el['economy_end_month'])} were not out "
+                                f"{el.get('economy_wait_days', 7)} days after the forecast was due.")
+        if degraded:
+            went_without.append(f"Not read on the day it was posted, after {el.get('publish_retry_days', 3)} days of trying: "
+                                f"{', '.join(sorted(set(degraded)))}. The last good copy of each was used.")
+        if not ds_ready:
+            n_used = out["info"]["polls"]["n"] if out["info"]["polls"] else 0
+            went_without.append("No head-to-head poll conducted in October 2027 could be read, so the site's run of the long-range model "
+                                + (f"rests on the {n_used} polls of the {hh.get('window_days', 180)} days to {in_words(h_hi.isoformat())}." if n_used
+                                   else "could not be made: the forecast is the approval model's alone."))
+        if "enns" not in published and state_info and state_info.get("old"):
+            went_without.append(f"The differences between states in approval are from a copy of Civiqs's tracker taken on {in_words(state_info['as_of'])}.")
+        for line in went_without:
+            print("NOTE (kept with the forecast): " + line)
+        final = final_forecast(payload, out, tickets, desart_final, today.isoformat(), published, notes=went_without)
         os.makedirs(frozen_dir, exist_ok=True)
         json.dump(final, open(fc_path, "w"), indent=1)
         json.dump({"sim": sim, "payload": payload}, open(os.path.join(frozen_dir, "nowcast_2028.json"), "w"))
@@ -1010,7 +1326,6 @@ def main():
     if gated:
         os.makedirs(os.path.dirname(fp_path), exist_ok=True)
         json.dump({"inputs": fp, "made": payload["generated_at"]}, open(fp_path, "w"))
-        note("changed", "true")
 
     s = payload["summary"]
     n_pr = sum(1 for p in national_polls if p.get("source") == "pollresults")
@@ -1023,9 +1338,12 @@ def main():
           f"economy through {econ_last}; Dem win {s['pDemWin']:.1%}, Dem popular {s['demPopular']:.2f}%, "
           f"point EV {dem_ev_point}")
     m = payload["models"]
-    print(f"Models: approval/economy {m['enns']['pDemWin']:.1%}; head-to-head polls "
-          + (f"{m['desart']['pDemWin']:.1%} from {m['polls']['n']} polls averaging {m['polls']['avg']:.1f}% Democratic"
-             if m["desart"] else "not run (no polls)") + f"; {len(matchups)} matchups in window, {h_skipped} skipped")
+    long_range = ("not run (no polls)" if not m["desart"] else f"{m['desart']['pDemWin']:.1%} "
+                  + (f"from {m['polls']['n']} polls averaging {m['polls']['avg']:.1f}% Democratic" if m["polls"] else "from the published forecast (no polls of the site's own)"))
+    print(f"Models: approval/economy {m['enns']['pDemWin']:.1%}; head-to-head polls {long_range}; {len(matchups)} matchups in window, {h_skipped} skipped")
+    # Said last, once everything above has been written and has printed: a run that stops on the way is never saved.
+    if gated:
+        note("changed", "true")
 
 
 if __name__ == "__main__":

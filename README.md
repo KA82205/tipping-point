@@ -110,10 +110,12 @@ part of the fingerprint.
   code): both models are run, the data are saved and the site is deployed.
 - **The first run of each day** always goes through, because the poll windows move with the day. So
   does a run started by hand or by a push, and every run on a day when something is to be fixed for
-  good (the long-range model's polls from November 7, 2027; the final forecast from August 6, 2028).
+  good (the long-range model's polls on November 7, 2027, and for a week after if they could not be
+  fixed that day; the final forecast from August 6, 2028 until it is posted).
 - **A feed that cannot be read this hour** is not a change. Outside the day's first run the published
   Nowcast stands and the feed is tried again next hour, so a passing fault never moves the numbers.
-  The day's first run keeps the rules it always had: the last good copy is used and said to be so.
+  The day's first run uses the last good copy of that feed and says so on the page (see "When a
+  source answers badly" below).
 - **FRED** is read when a release of the state indexes could be out: on working days at 8, 9, 10 and
   11 in the morning, Eastern time, at 2 and 8 in the afternoon and evening of every day, and on the
   day's first run. Between those hours the last good read in `pipeline/cache/` is used. Each time
@@ -136,6 +138,39 @@ at once; "Run workflow" has a box to make the run as the hourly check does.
 The Margin reads the Nowcast. If this repository has a secret named `DISPATCH_TOKEN` (a token allowed
 to start workflows in the `the-margin` repository), The Margin is told as soon as a new Nowcast is
 live; without it The Margin finds the change at its own next hourly check.
+
+## When a source answers badly
+
+A bad answer is never taken for news. Every source is checked before it is used, and only a read
+that passes replaces the last good copy kept in `pipeline/cache/`. None of the checks touches an
+answer that is in order.
+
+- **Poll feeds** (VoteHub and PollResults approval, the 2028 polls, the vice president's ratings). A
+  read is set aside when it fails, when a page is not in the feed's form, when the pages stop short
+  of the count the feed gives or lead back to one already read, when nothing in it can be read as a
+  poll, or when it holds fewer than nine in ten of the polls in the last good copy. The copy stands in,
+  the Nowcast names the source (`approval.stale`, `h2h.stale`, `vp.stale`), and `docs/live.js` carries
+  the same marks. A feed that goes on answering with fewer polls for a week is taken at its word.
+- **Single polls.** An entry with a share below 0 or above 100, shares that add to more than 102, or
+  a sample size that is negative or beyond a million is left out and named in the run's log; so is an
+  approval entry that names nobody or somebody other than the president. A head-to-head question
+  counts only if it is a national question of this election put to the whole sample.
+- **State indexes.** A series must have the form of one (months in order, every index above zero),
+  may not lose a month the last good read has, and may not move more than 20% in a month unless the
+  states as a group do (the limits come from every month of all fifty indexes since 1979). A read
+  held back for either of the last two that still reads the same a week later is taken at its word.
+  If the states' series end in different months, every state is judged through the earliest of them.
+- **Wikipedia.** The last reading is kept in `pipeline/cache/wikipedia.json`. A home state read
+  before is kept on a day the article cannot be read; the tickets are kept through such a day, and
+  for three days if the page stops naming a nominee without naming another.
+- **Files kept by hand.** The copy of Civiqs's state figures is marked on the site once it is more
+  than 60 days old. A published forecast's file that cannot be read stops the run (it is not taken
+  for a forecast that was removed); one that reads but is not a usable table is not used.
+- **The final forecast** is posted on its day with what there is and says, in its own text, what it
+  went out without (`notes` in `docs/forecast.js`). From Election Day on it is not redone.
+
+`pipeline/tests/test_guards.py` tries each of these, and `pipeline/tests/test_freeze.py` runs the two
+years ahead with things missing.
 
 ## The record
 
@@ -242,6 +277,8 @@ two finished trackers; neither is kept in this repository.
 python pipeline/tests/test_economy.py           # reproduces the paper's Table A-2
 python pipeline/tests/test_candidates.py        # nominee detection and head-to-head counting
 python pipeline/tests/test_runs.py              # when a run is made: the script run three times in a scratch copy
+python pipeline/tests/test_guards.py            # what a bad answer from a source does: last good copies, impossible figures
+python pipeline/tests/test_freeze.py            # the two years ahead on simulated dates, with and without things missing
 node pipeline/tests/test_uncertainty.js         # reproduces the paper's 2024 odds (Harris about 27 in 100)
 python pipeline/tests/make_fixtures.py          # fake data for an offline run...
 python pipeline/update.py --fixtures pipeline/tests/fixtures   # ...shown with a TEST DATA flag

@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 sys.path.insert(0, os.path.join(HERE, ".."))
 import approval  # noqa: E402
+import update  # noqa: E402
 
 D = dt.date.fromisoformat
 LAID = (349, 714)          # days the saved polls are moved on by: November 26, 2026 lands on November 10, 2027 and on November 9, 2028
@@ -89,6 +90,10 @@ class World:
                 os.remove(os.path.join(cache, name))
         if os.path.exists(os.path.join(self.dir, "docs", "live.js")):
             os.remove(os.path.join(self.dir, "docs", "live.js"))
+        # The copy starts with no forecast posted, whatever the real site has reached by the day the test is run: once
+        # the real forecast is posted (August 2028) docs/forecast.js holds it, and these tests must still start from none.
+        with open(os.path.join(self.dir, "docs", "forecast.js"), "w") as f:
+            f.write("// The final 2028 forecast. Empty until it is published.\nwindow.FORECAST = null;\n")
         self.extra = []                                              # polls added by a test, on top of the laid-down ones
 
     def copy(self):
@@ -113,6 +118,15 @@ class World:
                             "--freeze-in-test", *more], cwd=self.dir, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr[-1500:]
         return r.stdout
+
+    def try_run(self, day, *more):
+        """The same, for a run that may stop: (exit code, what it printed)."""
+        try:
+            return 0, self.run(day, *more)
+        except AssertionError:
+            r = subprocess.run([sys.executable, os.path.join(self.dir, "pipeline", "update.py"), "--fixtures", self.feeds, "--today", day, "--freeze-in-test", *more],
+                               cwd=self.dir, capture_output=True, text=True)
+            return r.returncode, r.stdout + r.stderr
 
     def text(self, name):
         p = os.path.join(self.dir, "docs", name)
@@ -139,8 +153,9 @@ class World:
             f"| nominee1 = [[{rep[0]}]]\n| party1 = Republican Party (United States)\n| home_state1 = [[{rep[1]}]]\n"
             f"| nominee2 = [[{dem[0]}]]\n| party2 = Democratic Party (United States)\n| home_state2 = [[{dem[1]}]]\n}}}}\n")
 
-    def publish(self, model, day, lean):
-        """An author's own forecast, put in the way it will be: a table of the 50 states handed to pipeline/put_in.py."""
+    def publish(self, model, day, lean, put_in=None):
+        """An author's own forecast, put in the way it will be: a table of the 50 states handed to pipeline/put_in.py.
+        put_in: the day it is put in, when that is later than the day it was published."""
         now = {s["abbr"]: s["demShare"] for s in self.js("nowcast.js")["states"] if len(s["abbr"]) == 2 and s["abbr"] != "DC"}
         table = os.path.join(self.dir, f"{model}_table.csv")
         with open(table, "w", newline="") as f:
@@ -148,8 +163,8 @@ class World:
             w.writerow(["State", "Democratic two-party share"])
             for st, v in sorted(now.items()):
                 w.writerow([st, round(v + lean, 1)])
-        r = subprocess.run([sys.executable, os.path.join(self.dir, "pipeline", "put_in.py"), model, table, "--published", day, "--url", "https://example.org/forecast"],
-                           cwd=self.dir, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, os.path.join(self.dir, "pipeline", "put_in.py"), model, table, "--published", day, "--url", "https://example.org/forecast",
+                            "--today", put_in or day], cwd=self.dir, capture_output=True, text=True)
         assert r.returncode == 0, r.stdout[-600:] + r.stderr[-600:]
         return {st: round(v + lean, 1) for st, v in now.items()}
 
@@ -310,6 +325,126 @@ def test_the_two_years_ahead(export=None):
         shutil.rmtree(world.dir, ignore_errors=True)
 
 
+def test_when_something_is_missing_on_the_way():
+    """The same two years with things missing: no head-to-head poll from October 2027, a published forecast's file that
+    cannot be read, a table put in after the election. The forecast is still posted, says what it went out without,
+    and once posted is changed only by a forecast that can be used and came before Election Day."""
+    w = World()
+    # The copy of Civiqs's state figures is dated here, in the scratch copy's settings, so that the test does not depend
+    # on when the real copy was last refreshed: a year and a half before the forecast day, it is old.
+    cfg_path = os.path.join(w.dir, "pipeline", "config.json")
+    cfg = json.load(open(cfg_path))
+    cfg["approval"]["state_csv_as_of"] = "2027-01-15"
+    json.dump(cfg, open(cfg_path, "w"), indent=2)
+    key, rows = w.master["pollresults_president.json"]
+    with_october = w.copy()
+    w.master["pollresults_president.json"] = (key, [r for r in rows if not D("2027-10-01") <= _day(r) <= D("2027-10-31")])
+    kept = lambda world: {name: world.text(name) for name in ("nowcast.js", "forecast.js")}  # noqa: E731
+
+    # 1. No national head-to-head poll was conducted in October 2027, so there is nothing to fix on November 7. The
+    #    Nowcast goes on with the last 180 days of polls. Every hour's run is made in full for it through the days a
+    #    stale feed is given to come back, and no longer: after that only the first run of each day goes on trying.
+    out = w.run("2027-11-10")
+    n = w.js("nowcast.js")
+    assert "freeze day for the polls model passed" in out and n["desart_final"]["frozen"] is False and n["desart_final"]["polls"] == [] and n["models"]["desart"]
+    el = json.load(open(os.path.join(w.dir, "pipeline", "config.json")))["election"]
+    due = lambda day, fixed=False: update.something_to_fix(el, D(day), fixed)  # noqa: E731
+    assert not due("2027-11-06") and due("2027-11-07") and due("2027-11-14") and not due("2027-11-15") and not due("2028-03-01")
+    assert not due("2027-11-07", fixed=True) and due("2028-08-06") and due("2028-08-06", fixed=True) and not due("2028-08-05", fixed=True)
+    desart_in = w.copy()                               # a second copy from here: the one where DeSart publishes his own forecast
+
+    # 2. Nobody has published by August 6, 2028. The forecast waits three days for its long-range half, as it would for
+    #    a source it could not read, then is posted as the Nowcast stands and says what it rests on.
+    w.run("2028-07-30")
+    for day in ("2028-08-06", "2028-08-08"):
+        out = w.run(day)
+        assert "NOT published today: the long-range half has neither" in out and "FORECAST = null" in w.text("forecast.js"), out[-500:]
+    out = w.run("2028-08-09")
+    f = w.js("forecast.js")
+    assert "Published the final 2028 forecast" in out and f["published"] == "2028-08-09" and f["sources"] == {"enns": "site run", "desart": "site run"}
+    assert f["desart_polls"]["fixed"] is False and f["desart_polls"]["n"] > 0 and f["desart_polls"]["window"][1] == "2028-07-30" and f["models"]["desart"]
+    assert any("No head-to-head poll conducted in October 2027 could be read" in x and f"the {f['desart_polls']['n']} polls" in x for x in f["notes"]), f["notes"]
+    assert any("Civiqs" in x and "January 15, 2027" in x for x in f["notes"]), "the state figures' own date goes with a forecast made from an old copy"
+    assert "the models are not run again" in w.run("2028-08-10") and w.js("forecast.js") == f
+
+    # 3. DeSart's own forecast is in. The long-range half is his, so the forecast is posted on its day whether or not
+    #    October's polls were ever fixed for the site's run. Before, it was never posted, and the run stopped on its
+    #    last line once no poll was left in the window. (Here the feed holds no polls at all by then.)
+    b = desart_in
+    b.publish("desart", "2027-11-18", 1.2)
+    b.run("2027-11-20")
+    b.master["pollresults_president.json"] = (key, [])
+    out = b.run("2028-07-30")
+    assert "from the published forecast (no polls of the site's own)" in out and b.js("nowcast.js")["models"]["polls"] is None
+    out = b.run("2028-08-06")
+    fb = b.js("forecast.js")
+    assert "Published the final 2028 forecast" in out and fb["published"] == "2028-08-06" and fb["sources"] == {"enns": "site run", "desart": "authors' forecast"}
+    assert fb["desart_polls"] == {"window": ["2028-02-01", "2028-07-30"], "n": 0, "avg": None, "fixed": False} and not any("October 2027" in x for x in fb.get("notes", []))
+    posted = kept(b)
+
+    # 4. A published forecast's file that cannot be read, after the forecast is posted. It is not taken for a forecast
+    #    that was removed: nothing is redone, the run is marked as failed, and the live feed is still written.
+    path = os.path.join(b.dir, "pipeline", "published", "desart_2028.json")
+    whole = open(path).read()
+    open(path, "w").write(whole[:400])
+    code, out = b.try_run("2028-08-10")
+    assert code == 1 and "desart_2028.json could not be read" in out and "The posted forecast was not changed" in out and kept(b) == posted
+    assert b.js("live.js")["as_of"] == "2028-08-10" and b.js("live.js")["academic"]["sources"]["desart"] == "authors' forecast"
+    open(path, "w").write(whole)
+    code, out = b.try_run("2028-08-11")
+    assert code == 0 and "redone" not in out and kept(b) == posted
+    # A table that reads but is not a usable forecast (a state missing) changes nothing either, and is flagged the same way.
+    late = os.path.join(b.dir, "pipeline", "published", "enns_2028.json")
+    doc = json.loads(whole)
+    json.dump({**doc, "model": "enns", "published": "2028-08-12", "states": {k: v for k, v in doc["states"].items() if k != "OH"}}, open(late, "w"))
+    code, out = b.try_run("2028-08-13")
+    assert code == 1 and "enns_2028.json is not a usable forecast (missing ['OH'])" in out and kept(b) == posted
+    os.remove(late)
+
+    # 5. From Election Day on the posted forecast is not redone, whatever is put in: a table that would have replaced
+    #    the stand-in the day before changes nothing now, and pipeline/put_in.py refuses it at the door.
+    json.dump({**doc, "model": "enns", "published": "2028-10-30"}, open(late, "w"))
+    code, out = b.try_run("2028-11-07")
+    assert code == 0 and "the posted forecast is not redone" in out and kept(b) == posted and b.js("live.js")["as_of"] == "2028-11-07"
+    table = os.path.join(b.dir, "late_table.csv")
+    with open(table, "w", newline="") as fh:
+        csv.writer(fh).writerows([["State", "Democratic two-party share"]] + [[k, v] for k, v in doc["states"].items()])
+    for today, published in (("2028-11-08", "2028-10-30"), ("2028-12-16", "2028-12-15"), ("2028-08-20", "2028-08-25")):
+        r = subprocess.run([sys.executable, os.path.join(b.dir, "pipeline", "put_in.py"), "enns", table, "--published", published, "--today", today, "--out", os.path.join(b.dir, "x.json")],
+                           cwd=b.dir, capture_output=True, text=True)
+        assert r.returncode != 0 and not os.path.exists(os.path.join(b.dir, "x.json")), (today, published, r.stdout[-200:])
+
+    # 6. Before the forecast is posted, a published file that cannot be read stops the run before anything is written:
+    #    the Nowcast on the site stands, where before it went back to the site's own run of that model without a word.
+    c = with_october
+    c.run("2027-11-10")
+    assert c.js("nowcast.js")["desart_final"]["frozen"] is True and c.js("nowcast.js")["desart_final"]["as_of"] == "2027-11-10"
+    c.publish("desart", "2027-11-18", 1.2)
+    c.run("2027-11-20")
+    standing = {name: c.text(name) for name in ("nowcast.js", "live.js", "history.js")}
+    cpath = os.path.join(c.dir, "pipeline", "published", "desart_2028.json")
+    cwhole = open(cpath).read()
+    open(cpath, "w").write(cwhole[:300])
+    code, out = c.try_run("2027-11-21")
+    assert code == 1 and "could not be read" in out and "the published Nowcast stands" in out and {name: c.text(name) for name in standing} == standing
+    open(cpath, "w").write(cwhole)
+    os.remove(cpath)                                   # taken out on purpose: the site's own run is back, as the readme says
+    out = c.run("2027-11-22")
+    back = c.js("nowcast.js")
+    assert "Published forecasts in use" not in out and "published" not in back and "model_sources" not in back and c.js("live.js")["academic"]["sources"]["desart"] == "site run"
+
+    # 7. The day the long-range polls were really fixed goes with the forecast (here three days after the planned one).
+    c.run("2028-07-30")
+    c.run("2028-08-06")
+    fc = c.js("forecast.js")
+    assert fc["desart_polls"]["fixed_on"] == "2027-11-10" and fc["desart_polls"]["n"] == len(c.js("nowcast.js")["desart_final"]["polls"]) and "fixed" not in fc["desart_polls"]
+
+    for world in (w, b, c):
+        shutil.rmtree(world.dir, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_the_two_years_ahead(sys.argv[sys.argv.index("--export") + 1] if "--export" in sys.argv else None)
-    print("ok (2027 to Election Day 2028: the forecast is fixed when it should be, an author's forecast replaces the site's run early or late, the live feed never stops)")
+    test_when_something_is_missing_on_the_way()
+    print("ok (2027 to Election Day 2028: the forecast is fixed when it should be, an author's forecast replaces the site's run early or late, the live feed never stops, "
+          "and what is missing on the way is said, not hidden)")
