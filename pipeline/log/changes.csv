@@ -47,3 +47,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-16T04:00:41Z,2026-12-15,0.6053,0.6053,"Code changed: pipeline/update.py, docs/combine.js."
 2026-12-16T05:13:53Z,2026-12-16,0.6053,0.6082,Vice-president adjustment: +1.9 points (was +2.3); 5 polls that asked about both from the last 240 days; counted at 25% of +7.4 until there are 20 polls.
 2026-12-16T06:34:39Z,2026-12-16,0.6082,0.6082,"Code changed: pipeline/update.py, pipeline/approval.py, pipeline/economy.py, pipeline/candidates.py."
+2026-12-16T15:14:26Z,2026-12-16,0.6082,0.6082,Primary polling updated: JD Vance at 34.5% of his party's field (was 35.0%).
