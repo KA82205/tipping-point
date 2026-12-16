@@ -558,6 +558,23 @@
     <p><b>So the Nowcast uses the two published models and nothing else.</b></p>
   </section>
 
+  <section class="stack m-sec" id="midterms">
+    <h2>Why midterm results are left out</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-look.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>When a state votes one way for president and the other way at the next midterm, it's tempting to read that as a sign of what's coming. Over six midterms, most of those states swung right back two years later, so neither model here reads midterm results.</p></div>
+    </aside>
+    <p>Neither model uses midterm results, and the Nowcast adds none. The check behind that covers the six midterms from 2002 to 2022 and the presidential race two years after each, in all 50 states.</p>
+    <ul class="small rules">
+      <li><b>A state's midterm swing mostly does not carry over.</b> Measured against the nation, only about 6% of a state's swing in its House vote between a presidential election and the midterm showed up in its next presidential vote (10% with the larger states counting more).</li>
+      <li><b>It does not help place the states.</b> Adding that swing to the last presidential map, at the share fitted on the other five midterms, left the typical miss in where each state sits against the nation exactly where it was: 2.63 points either way.</li>
+      <li><b>Midterm upsets rarely flip a state.</b> 51 times, a state that had voted one way for president elected the other party in every Senate and governor race held there at the next midterm. Only 14 of those states voted that way for president two years later, and all 14 had been close the time before, giving the winner no more than about 54% of the two-party vote. Of the 29 that had not been that close, none did.</li>
+      <li><b>Nationally the record is mixed.</b> The party that won the national House vote at the midterm won the next presidential popular vote four times in six.</li>
+    </ul>
+    <p><b>So midterms stay out.</b> Much of the national mood a midterm reflects shows up in how people rate the president, which the approval model already reads.</p>
+    <p class="small">Shares are Democratic shares of the two-party vote, from FiveThirtyEight's compilation of official results. A House seat no Republican ran for counts as 75% Democratic and one no Democrat ran for as 25%. To reproduce: <a href="https://github.com/KA82205/tipping-point/blob/main/pipeline/midterms.py">pipeline/midterms.py</a>.</p>
+  </section>
+
   <section class="stack m-sec">
     <h2>Guarding against fitting the past too closely</h2>
     <p><b>A method can be made to look good on past elections by trying many versions and keeping the best.</b> With five elections to test on, that is a real risk, and an earlier version of this Nowcast ran it: it added a third model, a count of Lichtman's keys, after comparing eight candidates on the same five elections. The check above showed that kind of choosing does not hold up, so it was undone.</p>
@@ -606,6 +623,7 @@
       <p>The Archive's 2020 page shows the two forecasts as published. Enns and Lagodny's article prints its state forecasts only as a chart, in which every simulated outcome is a dot; <a href="https://github.com/KA82205/tipping-point/blob/main/pipeline/extract_fig3_2020.py">pipeline/extract_fig3_2020.py</a> reads the dots and averages them state by state. The result reproduces the article's own figures: the 25 contests it colors Democratic, their 290 electoral votes, a national vote of 54.5%, and a Biden win in 59 of 100 simulations. State figures read this way are good to about a tenth of a point. DeSart's 2020 state forecasts and state chances are from his replication file. His chance of winning, 99.85%, is the one in <a href="https://doi.org/10.1017/S1049096520001468">his article</a> (table 2): the share of 100,000 simulated elections in which Biden won an Electoral College majority. Each state misses on its own in those simulations, and rerunning them from his state forecasts gives the same figure.</p>
       <p>State results in the Archive are official counts for the two nominees (<code>pipeline/results_2008_2020.json</code> and the certified 2024 returns), and the national result is the official two-party vote. Every year is scored on the 50 states, with Maine and Nebraska counted whole.</p>
       <p>2024 results: certified state returns. Map outlines: us-atlas (Census cartographic boundaries).</p>
+      <p>The check of midterms uses FiveThirtyEight's compilation of official results for president, the House, the Senate and governor, 2000 to 2024 (<a href="https://github.com/fivethirtyeight/election-results">github.com/fivethirtyeight/election-results</a>), run through <a href="https://github.com/KA82205/tipping-point/blob/main/pipeline/midterms.py">pipeline/midterms.py</a>.</p>
     </div>
   </section>
 
