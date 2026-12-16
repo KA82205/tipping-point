@@ -26,8 +26,9 @@ national figure their authors published.
 Ranges and odds. For a back-test, and for the average of the two published 2020 forecasts, they come from the
 site's error model as in the track record: for each of seven draws of the correlation (0.70 to 0.97) a shared
 national error and a state error, total size the approval model's standard error at the time. Coefficient draws
-are left out, so ranges are slightly narrow. Published forecasts keep their authors' own ranges, state chances
-and chance of winning. DeSart's 2020 chance comes from simulations in which every state misses on its own;
+are left out, so ranges are slightly narrow. A 269 to 269 tie is counted on its own (pTie), so the Republican's
+chance is what is left after the Democrat's chance and the tie. Published forecasts keep their authors' own
+ranges, state chances and chance of winning. DeSart's 2020 chance comes from simulations in which every state misses on its own;
 year_2020 reruns them from his state forecasts and stops if they do not give his figure.
 
 The District of Columbia is not in the long-range model's data before 2020. In those years its row is the approval
@@ -98,15 +99,18 @@ def rating(p):
 
 
 def simulate(point, ev, sd, rng, n=20000):
-    """The track record's error model: state win chances and the chance of 270 (DC's 3 votes to the Democrat)."""
-    wins, dem = np.zeros(len(point)), 0
+    """The track record's error model: state win chances, the chance of 270 (DC's 3 votes to the Democrat) and
+    the chance of a 269 to 269 tie, which is neither candidate's win."""
+    wins, dem, tie = np.zeros(len(point)), 0, 0
     for _ in range(7):
         u = rng.uniform(0.70, 0.97)
         sh = point + np.sqrt(u) * sd * rng.standard_normal((n, 1)) + np.sqrt(1 - u) * sd * rng.standard_normal((n, len(point)))
         w = sh > 50
         wins += w.sum(axis=0)
-        dem += ((w * ev).sum(axis=1) + 3 >= 270).sum()
-    return wins / (7 * n), dem / (7 * n)
+        total = (w * ev).sum(axis=1) + 3
+        dem += (total >= 270).sum()
+        tie += (total == 269).sum()
+    return wins / (7 * n), dem / (7 * n), tie / (7 * n)
 
 
 def cell(fc, lo, hi, p):
@@ -123,9 +127,9 @@ def year_backtest(y, d, g, avg_sim, name2ab, w_dc):
     dc_fc = min(100.0, float(e.loc[e.State == "District of Columbia", "enns"].iloc[0]))
     nat = {}
     for key, col in (("bt", "avg"), ("enns", "enns"), ("desart", "desart")):
-        p_state, p_win = avg_sim[y] if key == "bt" else simulate(g[col].values, g.ecvotes.values, sd, rng)
+        p_state, p_win, p_tie = avg_sim[y] if key == "bt" else simulate(g[col].values, g.ecvotes.values, sd, rng)
         nat[key] = {"fc": round((1 - w_dc) * bt.nat(g, col) + w_dc * dc_fc, 2), "pDemWin": round(float(p_win), 4),
-                    "demEV": int(g.loc[g[col] > 50, "ecvotes"].sum() + 3)}
+                    "pTie": round(float(p_tie), 4), "demEV": int(g.loc[g[col] > 50, "ecvotes"].sum() + 3)}
         for s, fc, p in zip(g.State, g[col], p_state):
             states[name2ab[s]][key] = cell(fc, fc - 1.645 * sd, fc + 1.645 * sd, p)
     dc = cell(dc_fc, dc_fc - 1.645 * sd, dc_fc + 1.645 * sd, 1.0)
@@ -148,7 +152,7 @@ def year_2020(g, name2ab):
         states[a]["desart"] = cell(f, f - 1.645 * se, f + 1.645 * se, S["winprob"][a])
     avg = np.array([(states[a]["enns"]["fc"] + states[a]["desart"]["fc"]) / 2 for a in order])
     ev = np.array([states[a]["ev"] for a in order])
-    p_state, p_win = simulate(avg, ev, sd, np.random.default_rng(2020))
+    p_state, p_win, p_tie = simulate(avg, ev, sd, np.random.default_rng(2020))
     for a, fc, p in zip(order, avg, p_state):
         states[a]["bt"] = cell(fc, fc - 1.645 * sd, fc + 1.645 * sd, p)
     dc = (states["DC"]["enns"]["fc"] + states["DC"]["desart"]["fc"]) / 2
@@ -157,7 +161,7 @@ def year_2020(g, name2ab):
                             "(about 99%) is worked out from the part that shows. DeSart's file has it at 100%.")
     tw = sum(S["turnout"].values())
     nat = {"bt": {"fc": round(sum(S["turnout"][a] * states[a]["bt"]["fc"] for a in states) / tw, 2), "pDemWin": round(float(p_win), 4),
-                  "demEV": int(ev[avg > 50].sum() + 3)},
+                  "pTie": round(float(p_tie), 4), "demEV": int(ev[avg > 50].sum() + 3)},
            "enns": {"fc": E["national"], "pDemWin": E["p_dem_win"], "demEV": E["electoral_votes"]},
            "desart": {"fc": S["national"], "pDemWin": S["table2"]["p_dem_win"], "demEV": S["electoral_votes"]}}
     assert sum(states[a]["ev"] for a in states if states[a]["enns"]["fc"] > 50) == E["electoral_votes"]

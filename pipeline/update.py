@@ -332,7 +332,12 @@ def read_poll_feeds(cfg, fx, cache, degraded):
         return polls, pr_raw, pres_raw, pres_stale, wiki, fav, appr
     polls = approval.fetch_votehub(cfg["approval"]["votehub_url"])
     try:
-        pr_raw = approval.fetch_pollresults(cfg["approval"]["pollresults_url"])
+        # Every approval poll of the term is read (about 1,200 by December 2026; up to 5,000), so that the weekly
+        # history on the Latest data page is worked out from all of them. Ten pages, the limit until December 2026,
+        # had begun to leave out the polls of early 2025. The models read only the polls in their window.
+        pr_raw = approval.fetch_pollresults(cfg["approval"]["pollresults_url"], max_pages=50)
+        if len(pr_raw) >= 5000:
+            print("WARNING: the PollResults approval feed filled all 50 pages; older polls may be missing")
     except Exception as e:  # second source is optional
         print(f"WARNING: PollResults fetch failed ({e}); continuing with VoteHub only")
         pr_raw = []

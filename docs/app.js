@@ -586,7 +586,7 @@
       setGlow(s.pDemWin, rep);
     } else {
       balance(hb, views.fc[0], '2024 forecast', NAT.pub.pDemWin, 1 - NAT.pub.pDemWin);
-      document.getElementById('hero-live').textContent = 'The 2024 forecast, as published in July 2024';
+      document.getElementById('hero-live').textContent = 'The 2024 forecast, made 100 days before the election';
       document.getElementById('hero-date').textContent = 'The 2028 Nowcast starts with its first daily data run.';
       document.getElementById('ens-home').hidden = true;
     }
@@ -615,15 +615,15 @@
       evNote: 'The real count was also 312 to 226: Maine\'s 2nd district went to Trump and Nebraska\'s 2nd to Harris.',
       src: {
         bt: { kind: 'backtest', tab: 'Nowcast method, back-tested',
-          lede: 'What the Nowcast\'s method would have said in 2024. State by state it averages two forecasts published before the election: the state-level approval and fundamentals forecast from July 2024 and Jay DeSart\'s long-range model forecast from November 2023. Nobody published this average at the time, so it is a back-test.',
-          note: `A back-test, not a forecast anyone published. State by state it averages two forecasts that were published, whose national votes were ${fmt(BT.national.enns)} and ${fmt(BT.national.desart)}.` },
+          lede: 'What the Nowcast\'s method would have said in 2024. State by state it averages two forecasts published before the election: the state-level approval and fundamentals forecast, made from data 100 days or more before it, and Jay DeSart\'s long-range model forecast, made in November 2023. Nobody published this average at the time, so it is a back-test.',
+          note: `A back-test, not a forecast anyone published. State by state it averages two forecasts that were published. Its national figure adds the states up by the votes cast in 2024; added up the same way, the two forecasts come to ${fmt(BT.national.enns)} and ${fmt(BT.national.desart)}, where their authors' own national figures were ${fmt(NAT.pub.fc)} and ${fmt(DS.national.fc)}.` },
         enns: { kind: 'published', tab: 'State-level approval and fundamentals, as published',
-          lede: 'The state-level approval and fundamentals forecast as Enns, Colner, Kumar and Lagodny published it in July 2024, with data from 100 days before the election.', note: '' },
+          lede: 'The state-level approval and fundamentals forecast as Enns, Colner, Kumar and Lagodny published it, made from data 100 days or more before the election. Their article appeared in October 2024.', note: '' },
         desart: { kind: 'published', tab: 'Long-range model, as published',
-          lede: 'The long-range model\'s forecast as Jay DeSart published it in November 2023, a year before the election, from head-to-head polls taken the month before.',
-          note: 'The odds are reproduced from DeSart\'s own simulation script, which draws every state independently around its forecast. The 256 electoral votes his paper gives Harris is the average over those simulations; the count here gives each state to whoever his forecast had ahead. His national vote adds the states by his own turnout weights.' },
+          lede: 'The long-range model\'s forecast as Jay DeSart made it in November 2023, a year before the election, from head-to-head polls taken the month before.',
+          note: `The chance of winning is from DeSart's own simulations, which draw every state independently around its forecast: Harris won ${(100 * DS.national.pDemWin).toFixed(1)}% of them, Trump ${(100 * (1 - DS.national.pDemWin - DS.national.pTie)).toFixed(1)}%, and ${(100 * DS.national.pTie).toFixed(1)}% ended in a 269 to 269 tie. Each state's chance comes from rerunning his simulation script. The 256 electoral votes his paper gives Harris is the average over those simulations; the count here gives each state to whoever his forecast had ahead. His national vote adds the states by his own turnout weights.` },
       },
-      nat: { bt: { fc: BT.national.fc, pDemWin: BT.national.pDemWin }, enns: NAT.pub, desart: { fc: DS.national.fc, pDemWin: DS.national.pDemWin } },
+      nat: { bt: { fc: BT.national.fc, pDemWin: BT.national.pDemWin, pTie: BT.national.pTie }, enns: NAT.pub, desart: { fc: DS.national.fc, pDemWin: DS.national.pDemWin, pTie: DS.national.pTie } },
       states: Object.fromEntries(R.filter(r => r.abbr.length === 2).map(r => [r.abbr, { ev: WHOLE[r.abbr] || r.ev, share: r.share, bt: BT.states[r.abbr], enns: r.pub, desart: DS.states[r.abbr] }])),
     };
   }
@@ -643,9 +643,11 @@
   const word24 = () => Y24.src[SRC[src24]].kind === 'published' ? 'forecast' : 'back-test';
   const demEV24 = () => Rv.filter(r => r.fc > 50).reduce((a, r) => a + r.ev, 0);
   // The candidate who won that year: the forecast is read against their electoral votes and their chance.
+  // A 269 to 269 tie is neither candidate's win, so the Republican's chance is what is left after the Democrat's
+  // and the tie. A forecast whose authors published one chance only (pTie not given) is read as they gave it.
   const won24 = () => {
     const dem = Y24.wholeEV.dem >= 270, ev = dem ? demEV24() : 538 - demEV24(), p = NATv.pDemWin;
-    return { name: dem ? Y24.dem : Y24.rep, ev, act: dem ? Y24.wholeEV.dem : Y24.wholeEV.rep, p: p == null ? null : dem ? p : 1 - p, called: ev >= 270 };
+    return { name: dem ? Y24.dem : Y24.rep, ev, act: dem ? Y24.wholeEV.dem : Y24.wholeEV.rep, p: p == null ? null : dem ? p : 1 - p - (NATv.pTie || 0), called: ev >= 270 };
   };
 
   function insp24(a) {
@@ -925,7 +927,7 @@
       return `<section class="model-alone" aria-label="${name}, on its own">
         <div class="ma-head"><div><h2>${name}</h2><span class="by">${by}${PUB[k] ? `, as published ${pubDay(k)}` : ''}</span></div><span class="ma-tag">One half of ${label}</span></div>
         <p class="ma-reads">${reads}</p>
-        ${PUB[k] ? `<p class="ma-reads">These are the state forecasts ${PUB[k].url ? `<a href="${esc(PUB[k].url)}">${pubShort(k)} published</a>` : `${pubShort(k)} published`} on ${pubDay(k)}, simulated the same way as ${label}. They are not the site's own run of the model.${pubOwn(k)}${PUB[k].read_from === 'chart' ? ' The state forecasts were printed as a chart and read from it, which is good to about a tenth of a point.' : ''}</p>` : ''}
+        ${PUB[k] ? `<p class="ma-reads">These are the state forecasts ${PUB[k].url ? `<a href="${esc(PUB[k].url)}">${pubShort(k)} published</a>` : `${pubShort(k)} published`} on ${pubDay(k)}, ${k === 'desart' ? `simulated with the same errors as ${label}, in a single run of 10,000` : `simulated the same way as ${label}`}. They are not the site's own run of the model.${pubOwn(k)}${PUB[k].read_from === 'chart' ? ' The state forecasts were printed as a chart and read from it, which is good to about a tenth of a point.' : ''}</p>` : ''}
         <div class="ma-figs">
           <div><span class="v d-ink">${nD}</span><span class="l">in 100 for the Democrat</span></div>
           <div><span class="v r-ink">${100 - nD - nT}</span><span class="l">in 100 for the Republican</span></div>
@@ -1004,7 +1006,7 @@
   // Why the model's approval figure is for all adults, and which polls it comes from.
   function approvalWhy(A) {
     const why = 'The model\'s figure is for all adults, not just voters, because the approval model was built on approval among all adults: the paper\'s own figures cover everyone 18 and over, and its equation turns that approval into votes.';
-    const other = ' The polls model is not affected: it reads head-to-head polls, which are of voters.';
+    const other = ' The polls model is not affected: it reads head-to-head polls, which are mostly of registered or likely voters.';
     if (A.basis === 'paper') return why + ` It comes from the surveys the paper's own figures come from, ${inWords(A.paper_sources)}, each by its figures for all adults, so that the Nowcast follows what the authors' forecast will rest on${A.fallback ? '. Fewer than two of them have a poll in the window, so for now every poll of all adults counts' : ''}. ${A.pooled ? `Every poll in the window counts once, by its sample size alone, as the paper pools its own window, so no single poll carries the figure.` : ''} The average of every poll has read about 3 points higher on Trump's approval than these surveys since mid-2025: partly because most polls ask registered or likely voters, who rate him better than all adults do, and partly because pollsters differ.` + other;
     const g = A.gaps && A.gaps.rv, l = A.gaps && A.gaps.lv, pt = v => Math.abs(v).toFixed(1);
     if (!g) return why + ' Only polls of all adults count.' + other;
@@ -1404,7 +1406,14 @@
       : 'No head-to-head polls are available today, so the Nowcast is the state-level approval and fundamentals model on its own.';
     const t = N.tickets, set = ['dem', 'rep'].filter(s => t[s] && t[s].president).length;
     document.getElementById('need-tickets').textContent = set ? `Confirmed: ${set === 2 ? 'both nominees' : 'one nominee'}` : 'Watching, none yet';
-    document.getElementById('need-vp').textContent = N.vp.applied ? `On, ${sgn(N.vp.gap, 1)} pts` : N.vp.gap != null ? `Standing by, ${sgn(N.vp.gap, 1)} pts` : 'No recent polls of the vice president';
+    // The vice-president adjustment as the model applies it today (docs/combine.js): in full once he is a nominee,
+    // and until then by his share of his party's primary polls, which is nothing once that party has a nominee.
+    const vpShare = N.vp.applied ? 1 : Math.max(...[['D', 'dem'], ['R', 'rep']].map(([party, side]) => t[side] && t[side].president ? 0
+      : window.TP.primaryField(N.scenario.candidates, party).reduce((a, x) => a + (norm(x.name) === norm(N.sitting_vp) ? x.w : 0), 0)));
+    document.getElementById('need-vp').textContent = N.vp.gap == null ? 'No recent polls of the vice president'
+      : N.vp.applied ? `On, ${sgn(N.vp.gap, 1)} pts`
+      : vpShare > 0 ? `In part: ${sgn(N.vp.gap * vpShare, 1)} of ${sgn(N.vp.gap, 1)} pts`
+      : `Standing by, ${sgn(N.vp.gap, 1)} pts`;
     const nh = document.getElementById('need-h2h');
     if (nh) nh.textContent = DF ? `Fixed November 7, 2027: ${DF.polls.length} October polls` : N.h2h && N.h2h.polls.length ? (N.h2h.stale ? `Today's read failed; using the last good copy, ${N.h2h.polls.length} polls` : `Daily, ${N.h2h.polls.length} polls in the window`) : 'No polls available today';
     document.getElementById('need-econ').textContent = `Daily, through ${monthName(N.economy.through)}`;

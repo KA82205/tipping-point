@@ -61,7 +61,11 @@ def load(folder):
     f["Home"] = f.State.map({"California": 1, "Florida": -1, "Delaware": -1, "New York": 1}).fillna(0)
     f["Result"] = f.State.map(lambda s: res[name2ab[s]]["share"])
     f["RegimeAge"], f["NatlPoll"], f["Year"] = f.Terms, f.Polls, 2024
-    f["ecvotes"] = f.State.map(lambda s: res[name2ab[s]]["ev"])
+    # Electoral votes count each state as a whole, as in the earlier years: the results file lists Maine's and
+    # Nebraska's district votes on their own rows, so they are added back to the statewide two.
+    whole = lambda ab: res[ab]["ev"] + sum(v["ev"] for k, v in res.items() if len(k) == 3 and k[:2] == ab)  # noqa: E731
+    f["ecvotes"] = f.State.map(lambda s: whole(name2ab[s]))
+    assert int(f.ecvotes.sum()) == 535, int(f.ecvotes.sum())
     votes = f.State.map(lambda s: res[name2ab[s]]["votes"])
     f["TOweight"] = votes / votes.sum()
     cols = ["State", "Year", "Result", "Previous", "NatlPoll", "Home", "RegimeAge", "TOweight", "ecvotes"]
@@ -94,9 +98,11 @@ def enns(d, year, train, final=False, south=None):
         t["APP"], t["ECON"] = t[f"pres_approval_{year}"].astype(float), t[f"econ_conditions_{year}"].astype(float)
     a = t[t.year.isin(train)].dropna(subset=cols + ["PerDem2Party"])
     X = np.column_stack([a[cols].astype(float).values, np.ones(len(a))])
-    b, *_ = np.linalg.lstsq(X, a.PerDem2Party.values, rcond=None)
+    b, _, rank, _ = np.linalg.lstsq(X, a.PerDem2Party.values, rcond=None)
     resid = a.PerDem2Party.values - X @ b
-    rmse = float(np.sqrt(resid @ resid / (len(a) - X.shape[1])))
+    # Divided by the terms the fit can tell apart: a term that is zero in every training election (a third
+    # candidate who ran only in the year being forecast) does not count.
+    rmse = float(np.sqrt(resid @ resid / (len(a) - rank)))
     te = t[t.year == year].copy()
     te["APP"] += VP_ADJ.get(year, 0)
     te["enns"] = np.column_stack([te[cols].astype(float).values, np.ones(len(te))]) @ b

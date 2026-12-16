@@ -48,7 +48,22 @@ for (const y of [2008, 2012, 2016, 2020]) {
   if (miss('enns') !== 'GA' || ev('enns') !== 290 || miss('desart') !== 'FL NC' || ev('desart') !== 350) fail(`2020 as published: missed ${miss('enns')} (${ev('enns')}) and ${miss('desart')} (${ev('desart')})`);
   if (Y.nat.enns.pDemWin !== 0.5916 || Y.nat.desart.pDemWin !== 0.9985) fail(`2020 as published: chances of ${Y.nat.enns.pDemWin} and ${Y.nat.desart.pDemWin}`);
 }
-console.log('archive agrees with the track record and the published 2020 forecasts');
+// A 269 to 269 tie is neither candidate's win: every back-test keeps its share of ties, so the Archive can give
+// a Republican winner what is left after the Democrat's chance and the tie. DeSart's 2024 chance of winning and
+// of a tie are the ones in his own saved output (pipeline/backtest_2024.json, desart_runs), not the site's rerun.
+for (const y of [2008, 2012, 2016]) for (const k of ['bt', 'enns', 'desart']) {
+  const n = window.ARCHIVE.years[y].nat[k];
+  if (!(n.pTie >= 0 && n.pTie < 0.1 && n.pDemWin + n.pTie <= 1)) fail(`${y} ${k}: the share of ties is missing`);
+}
+if (!(window.ARCHIVE.years[2020].nat.bt.pTie >= 0)) fail('2020: the share of ties is missing');
+require(path.join(__dirname, '..', '..', 'docs', 'backtest2024.js'));
+{
+  const B = window.BACKTEST_2024, own = JSON.parse(require('fs').readFileSync(path.join(__dirname, '..', 'backtest_2024.json'), 'utf8')).desart_runs;
+  const runs = own.dem + own.tie + own.rep, r3 = x => Math.round(x * 1000) / 1000;
+  if (runs !== 100000 || B.desartPub.national.pDemWin !== r3(own.dem / runs) || B.desartPub.national.pTie !== r3(own.tie / runs)) fail('2024: DeSart\'s odds are not the ones in his own output');
+  if (!(B.national.pTie >= 0 && B.national.pTie < 0.05)) fail('2024: the share of ties is missing');
+}
+console.log('archive agrees with the track record and the published 2020 forecasts, and counts ties on their own');
 
 // Putting an author's published forecast in (docs/combine.js; pipeline/put_in.py writes the file). Tried on the
 // two forecasts the authors published for 2024. With DeSart's in, his numbers are the long-range half and the

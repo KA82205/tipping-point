@@ -7,7 +7,7 @@
  *      previous result, national head-to-head polls, home state, consecutive terms.
  *
  * Nothing in the combination is fitted: both models run with their authors' equations and each gets half.
- * Back-tests 2008-2024 (one step ahead): state miss 2.10, states called 240 of 250, national miss 0.99.
+ * Back-tests 2008-2024 (one step ahead): state miss 2.17, states called 240 of 250, national miss 0.98.
  *
  * No third model: several were tried (Lichtman's Keys, Norpoth's Primary Model, Abramowitz's Time for
  * Change) and the back-tests could not show that any of them reliably helps (see the Method page).

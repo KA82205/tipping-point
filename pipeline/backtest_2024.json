@@ -1,5 +1,5 @@
 {
- "_comment": "Input for the 2024 back-test of the Nowcast's method (pipeline/make_2024_backtest.js). desart: Jay DeSart's published state forecasts for 2024, Democratic share of the two-party vote, from his replication file 'DeSart PS 2024 Forecast 11-5-23.sav' (doi:10.7910/DVN/HZGLY9), made in November 2023. prev2020: the 2020 results in the same file. turnout: the turnout weights in the same file, which DeSart uses to add the states into a national vote. desart_se: the forecast error he simulates with, from 'DeSart PS 2024 Monte Carlo NPV and ECV.sps' (each state drawn independently, 100,000 runs).",
+ "_comment": "Input for the 2024 back-test of the Nowcast's method (pipeline/make_2024_backtest.js). desart: Jay DeSart's published state forecasts for 2024, Democratic share of the two-party vote, from his replication file 'DeSart PS 2024 Forecast 11-5-23.sav' (doi:10.7910/DVN/HZGLY9), made in November 2023. prev2020: the 2020 results in the same file. turnout: the turnout weights in the same file, which DeSart uses to add the states into a national vote. desart_se: the forecast error he simulates with, from 'DeSart PS 2024 Monte Carlo NPV and ECV.sps' (each state drawn independently, 100,000 runs). desart_runs: how those 100,000 runs came out in his own saved output, 'DeSart PS 2024 Monte Carlo NPV and ECV Results.spv' (the table of popular-vote winner by Electoral College winner): Harris won 25,186, 1,096 were 269 to 269 ties and Trump won 73,718. His paper reports the first as 25.2%.",
  "desart": {
   "AK": 43.041,
   "AL": 35.262,
@@ -159,5 +159,6 @@
   "WV": 0.005025,
   "WY": 0.00172
  },
- "desart_se": 3.0785402
+ "desart_se": 3.0785402,
+ "desart_runs": {"dem": 25186, "tie": 1096, "rep": 73718}
 }
