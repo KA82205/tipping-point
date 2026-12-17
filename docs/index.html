@@ -352,6 +352,10 @@
   <section class="stack m-sec">
     <h2>State-level approval and fundamentals model</h2>
     <p class="byline">The State Presidential Approval/State Economy Model, by Peter K. Enns, Jonathan Colner, Anusha Kumar and Julius Lagodny.</p>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-hello.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>Meet the first model. It starts from how each state voted last time compared with the country, then adjusts for how people rate the president, how the state's economy is doing, and whether a candidate or running mate is from that state.</p></div>
+    </aside>
 <div class="eq">Democratic two-party share in a state =
     <span class="c">49.38</span>
   + <span class="c">0.82</span> × state deviation from the national vote, previous election
@@ -369,6 +373,10 @@
   <section class="stack m-sec">
     <h2>Long-range model</h2>
     <p class="byline">The Long-Range State-Level Forecast Model, by Jay A. DeSart. It was built to forecast a year ahead, before the nominees are known.</p>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-point.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>The second model is built to work a year early, before anyone knows the nominees. It starts from each state's last result and moves every state up or down together with the national head-to-head polls, with small nudges for home states and for how long one party has held the White House.</p></div>
+    </aside>
 <div class="eq">Democratic two-party share in a state =
   − <span class="c">27.423</span>
   + <span class="c">1.017</span> × the state's Democratic share in the previous election
@@ -382,6 +390,10 @@
 
   <section class="stack m-sec">
     <h2>How they are combined</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-point.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>The simple part: each state's forecast is half of one model plus half of the other. Other splits, like 70/30, were tested and none held up, so it stays 50/50. When the authors publish their own 2028 forecasts, theirs replace the site's versions.</p></div>
+    </aside>
     <p>The two models read different things: how people rate the president and how state economies are doing, and what voters say when asked to choose between named candidates. <b>Each state's Nowcast is the average of the two models' forecasts for that state, half each.</b> The Electoral College is then simulated once from those averages, the way the state-level approval and fundamentals model simulates it.</p>
     <p><b>Equal weights</b>, because the back-tests found no mix that does reliably better: the best one moved around depending on how the test was run. Research on election forecasting has long found that a plain average of forecasts from different methods beats relying on one, and is hard to improve on by fitting weights (Graefe and colleagues 2014, 2015). Nothing in the combination is fitted to past results: both models run with their authors' equations, and each gets half.</p>
     <p><b>Other mixes were tested</b>, from all long-range to all approval and fundamentals in steps of five points, on both back-tests described under Track record. None is worth switching to. Mixes are written with the approval and fundamentals share first.</p>
@@ -430,6 +442,10 @@
 
   <section class="stack m-sec">
     <h2>Track record</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-hmm.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>These are practice runs on 2008 to 2024, each built only from the elections before it. The average called 240 of 250 state results (just guessing that every state votes like last time gets 222) and missed the national vote by about a point on average. Still, five elections is a small sample.</p></div>
+    </aside>
     <p><b>Each election below is forecast by each model refitted on the earlier elections only, with that year's inputs.</b> The inputs are the ones in the authors' latest files, so some of them come with hindsight. The home states are those of the eventual tickets: the long-range model, a year out, would have spread them over the possible nominees, and five running mates were named after the approval model's 100-day mark. In the average of the two models, that moves a home state by up to about 1.4 points. The economic figures are as later revised. And the national figures add up the states by that election's own turnout, which for 2024 puts the Nowcast's figure 0.2 points closer to the result than the turnout known beforehand would have. Every number is computed from the two papers' replication files and the 2024 results.</p>
     <p><b>These are back-tests</b>, run the way the authors' own code runs theirs. For the approval model that means keeping the Southern-states term its authors used in every forecast through 2020 and dropped in 2024; the next section explains it. The forecasts the authors actually published before each election are compared with the back-tests further down.</p>
     <div class="cols2">
@@ -469,6 +485,10 @@
 
   <section class="stack m-sec">
     <h2>The Southern-states term</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-point.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>For decades, Southern states voted more Republican than the model expected, so it had an extra switch for them. The authors turned it off in 2024 because the pattern faded. The 2028 forecast leaves it off; only the practice runs before 2024 keep it, as the authors' own did.</p></div>
+    </aside>
     <p><b>What it is.</b> Through 2020 the approval model had one more input: a marker for the eleven states of the old Confederacy. For decades those states voted more Republican than their last result, the president's approval and the economy would suggest, and the marker let the model allow for that.</p>
     <p><b>Why the authors dropped it.</b> The pattern faded. It was clear in the 1980s and faint in the 1990s and early 2000s. In recent elections the authors find no sign of it once a state's past vote is taken into account, which they put down to population change in the South. A marker that no longer adds anything only makes a model more complicated, so their 2024 forecast leaves it out (Enns and colleagues 2024, and their online appendix 3). The Nowcast runs that 2024 version, so it has no Southern-states term either.</p>
     <p><b>What the back-tests do with it.</b> The authors' own code keeps the term in every before-the-fact forecast through 2020, because that is how the model was run at the time. The track record above does the same. Run that way, the approval model's back-tests reproduce the accuracy the paper reports: 91% of states called from 1984 to 2020, 95% from 2004, and only Georgia missed in 2020.</p>
@@ -489,6 +509,10 @@
 
   <section class="stack m-sec">
     <h2>Published forecasts and these back-tests</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-point.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>The forecasts the authors actually published called the same states as these practice runs, and on average came closer on the national vote. That's why the final 2028 forecast uses the authors' own numbers.</p></div>
+    </aside>
     <p><b>The back-tests rerun each model on the data in its authors' latest files.</b> Before each election the authors refit their models and sometimes revise them or their data, so a forecast they actually published can differ from its back-test. Where both exist, they compare like this.</p>
     <div class="cols2">
       <table class="mt">
@@ -521,6 +545,10 @@
 
   <section class="stack m-sec">
     <h2>Why there is no third model</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-hmm.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>Adding a third forecast, like Lichtman's Keys, only seemed to help because of one unusual year, 2020. Picking one by its past record didn't hold up in a fair test, so it's just the two models.</p></div>
+    </aside>
     <p>Several well-known forecasts were tried as a third member of the average, in the same back-tests: counts of Allan Lichtman's Keys to the White House, Helmut Norpoth's Primary Model and Alan Abramowitz's Time for Change model. Each gives one national number, so each was tested the same way: the state map from the first two models, the national level from all three.</p>
     <div class="cols2">
       <table class="mt">
@@ -577,6 +605,10 @@
 
   <section class="stack m-sec">
     <h2>Guarding against fitting the past too closely</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-hmm.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>With only five past elections, it's easy to keep tweaking a method until it looks great on them, then watch it miss the next one. So the method was locked on November 12, 2026, and every change made since then is listed, with what it did to the forecast.</p></div>
+    </aside>
     <p><b>A method can be made to look good on past elections by trying many versions and keeping the best.</b> With five elections to test on, that is a real risk, and an earlier version of this Nowcast ran it: it added a third model, a count of Lichtman's keys, after comparing eight candidates on the same five elections. The check above showed that kind of choosing does not hold up, so it was undone.</p>
     <p><b>What is left involves no choosing.</b> The two state models are published models run with their authors' equations; nothing in them was tuned here. They are averaged with equal weights, the default when there is no strong reason for anything else. The record quoted on this site is that plain average's record. Each back-test forecast uses only the elections before it. And the method is now fixed: it was frozen on November 12, 2026, before any 2028 result could inform it. Three corrections were made on November 20, 2026, each to follow the approval model's paper more closely, and four slips in reading the poll feeds were fixed the same day. One setting was added that day from a measurement made here, not from a paper: the gaps between states in the Civiqs figures count at half. On November 21 the District of Columbia's economy figure was lined up with the authors' data, which moved nothing. On December 2 the national approval figure was moved to the surveys the paper takes its own figures from, pooled the way the paper pools them. All are listed with their effect under How they are combined.</p>
     <p><b>The evidence is still thinner than it looks.</b> There are 250 state results, but states move together in any one year, so they amount to about five independent tests. A 1.0-point national miss and 96% of states is what the method did on those five; 2020 shows it can miss by 3 points when both models err the same way.</p>
@@ -588,6 +620,10 @@
   <section class="cols2">
     <div>
       <h2 style="margin-bottom:14px">Uncertainty</h2>
+      <aside class="tippy" aria-label="Tippy's note">
+        <img src="tippy-point.svg" alt="" width="110" height="100">
+        <div><span class="who">Tippy's note</span><p>The forecast is run 70,000 times, each with small random changes, to see how often each side wins. When it misses, it usually misses every state in the same direction, so the odds allow for that. In past elections the ranges were, if anything, wider than needed.</p></div>
+      </aside>
       <p>As in the authors' code: each forecast draws the coefficients 10,000 times, together, from their covariance; adds model error with a standard deviation equal to the model's root mean square error; and repeats for seven values of the economic weighting, 0.52 to 0.58. That makes 70,000 simulations. The Nowcast uses the same simulation for the averaged forecast.</p>
       <p><b>What that means for the average.</b> Neither paper simulates an average of two models, so this part is the site's own adaptation of the authors' simulation, not something the authors designed or tested. In each simulation the coefficients drawn are the approval model's; the long-range model's forecast is held at its point value; and the model error added is the approval model's in full. The average has missed by less than that model alone, so the uncertainty shown is on the wide side: it is not fitted to the average's own record.</p>
       <p><b>When an author's own forecast is put in.</b> Once DeSart or Enns and colleagues publish their 2028 forecast, its state forecasts replace the site's run of that model. That half is then held at its published value in every simulation, as the long-range half always is, and the model error is added as before. When both halves are the authors' own, nothing is drawn but that error. The District of Columbia keeps the site's own figure when an author gives no number for it. A table that lacks any of the 50 states is not put in at all: the site's own run of that model stays until the table is complete. Run this way on the two forecasts the authors published for 2024, the simulation gives the Democrat 31 in 100, the figure on the Archive's 2024 page, and 27 in 100 for Enns and colleagues' forecast alone, as they published. The numbers are read from the authors' table, data file or chart by hand and put in with <a href="https://github.com/KA82205/tipping-point/blob/main/pipeline/put_in.py">pipeline/put_in.py</a>.</p>
@@ -598,6 +634,10 @@
     </div>
     <div>
       <h2 style="margin-bottom:14px">Ratings</h2>
+      <aside class="tippy" aria-label="Tippy's note">
+        <img src="tippy-hello.svg" alt="" width="110" height="100">
+        <div><span class="who">Tippy's note</span><p>The labels are just shorthand for the odds. Toss-up means close to a coin flip; Solid means the other side almost never wins when the forecast is run thousands of times.</p></div>
+      </aside>
       <p>Solid when a candidate wins more than 98 in 100 simulations, Likely above 75, Lean above 55, Toss-up otherwise.</p>
       <p>The Archive's 2024 state forecasts, 90% ranges and odds for this model come from rerunning the authors' simulation on their replication data. The state forecasts match the paper's Figure A-2 to about 0.2 points, the ends of the 90% ranges to within 1.3 points and the odds to within 2 in 100. The ratings shown are the paper's published ones.</p>
     </div>
@@ -606,6 +646,10 @@
   <section class="cols2">
     <div>
       <h2 style="margin-bottom:14px">Data behind the Nowcast</h2>
+      <aside class="tippy" aria-label="Tippy's note">
+        <img src="tippy-point.svg" alt="" width="110" height="100">
+        <div><span class="who">Tippy's note</span><p>Everything here comes from public sources: polls, each state's economy, and who's running. Most of it is read again every hour, and if a source is down or sends something broken, the site uses its last good copy and says so.</p></div>
+      </aside>
       <p>State economies come from the Philadelphia Fed State Coincident Indexes via FRED, or from the Philadelphia Fed's own file when it has a month FRED has not posted yet (the same figures; FRED copies them a few days later). Trump's national approval is an average of public polls from VoteHub and PollResults.org: the polls of all adults from the surveys the approval model's paper takes its own figures from (YouGov, Verasight, AP-NORC and Gallup). YouGov's weekly poll for The Economist samples adult citizens and is counted with them. State-by-state approval comes from <a href="https://civiqs.com/results/approve_president_trump_2025">Civiqs's daily tracker of Trump's job approval</a> (registered voters, all 50 states), as a copy taken on <span data-civiqs-date>November 21, 2026</span>; only the differences between states are used, counted at half. Civiqs publishes its results under the <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">Creative Commons BY-NC-SA 3.0</a> license, and the state gaps taken from them are shared here on the same terms.</p>
       <p>The 2024 back-test in the Archive: DeSart's published state forecasts for 2024, from the file dated November 5, 2023 in his replication data (doi:10.7910/DVN/HZGLY9), averaged with the state-level approval and fundamentals forecast for 2024, which was made from data 100 days or more before the election.</p>
       <p>Nominees, running mates and their home states are read from Wikipedia every hour. The vice-president adjustment uses job-approval polls of the vice president from VoteHub, or favorability when there are none, as the authors did for 1988. The list of possible candidates follows national 2028 primary polls from PollResults.org.</p>
@@ -629,6 +673,10 @@
 
   <section class="stack" id="divergences">
     <h2>Everything that differs from the Enns model</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-hmm.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>The site runs the authors' model, but it has to fill a few gaps: it runs every day, long before the nominees are known, and some of the authors' state data isn't public. This is the full list of every place it does something differently, and why.</p></div>
+    </aside>
     <p class="small">The Archive's 2024 page shows the Enns model's own forecast. The 2028 Nowcast runs the same model, refitted with 2024 from the authors' replication files. These are all the places where it does something the authors did not, or fills in something their files do not give. Each is a setting in <code>pipeline/config.json</code> or a line in the site's code.</p>
   </section>
 
@@ -667,6 +715,10 @@
 
   <section class="stack">
     <h2>Where the long-range model differs from DeSart's paper</h2>
+    <aside class="tippy" aria-label="Tippy's note">
+      <img src="tippy-point.svg" alt="" width="110" height="100">
+      <div><span class="who">Tippy's note</span><p>Same idea for the long-range model: the few places the site's version differs from DeSart's paper, such as where its polls come from.</p></div>
+    </aside>
     <div class="cols2">
       <div>
         <p><b>Refitted with 2024.</b> The coefficients come from refitting his replication data with 2024 added: his October 2023 poll average (49.53%), the actual nominees' home states and the result. That lowers the home-state effect from 2.54 to 1.91 points.</p>

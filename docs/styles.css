@@ -696,6 +696,7 @@ nav a .ns { display: none; }
 .method p b { color: var(--ink); font-weight: 600; }
 .method .eq { margin: 6px 0; }
 .method .cols2 { margin: 10px 0; }
+.method .cols2 > div > .tippy { margin-bottom: 16px; }   /* a note in a plain column needs its own space before the text */
 .method .rules li { line-height: 1.6; }
 
 #mx-anchor { scroll-margin-top: 128px; }
