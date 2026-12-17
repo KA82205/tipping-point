@@ -15,9 +15,10 @@
 .lost img { width: min(260px, 70vw); height: auto; }
 .lost h1 { font-size: clamp(34px, 4.6vw, 56px); }
 </style>
-<!-- Visit counts (Umami: no cookies, nothing personal). Each tab is counted as a page, since the counter skips changes after "#" on its own. -->
+<!-- Visit counts (Umami: no cookies, nothing personal). Each tab is counted as a page, since the counter skips changes after "#" on its own. Opening a page with ?nocount stops counting this browser's visits; ?count starts it again. -->
 <script defer src="https://cloud.umami.is/script.js" data-website-id="4be075b2-958d-443d-b59a-8b27653af35e" data-domains="ka82205.github.io" data-do-not-track="true"></script>
-<script>addEventListener("hashchange", function () { setTimeout(function () { if (window.umami) umami.track(function (p) { return Object.assign({}, p, { url: location.href, title: document.title }); }); }, 300); });</script>
+<script>try { if (/[?&]nocount\b/.test(location.search)) localStorage.setItem("umami.disabled", "1"); if (/[?&]count\b/.test(location.search)) localStorage.removeItem("umami.disabled"); } catch (e) {}
+addEventListener("hashchange", function () { setTimeout(function () { if (window.umami) umami.track(function (p) { return Object.assign({}, p, { url: location.href, title: document.title }); }); }, 300); });</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
