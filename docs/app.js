@@ -229,7 +229,7 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(remeasure);
   if (document.fonts && document.fonts.load) document.fonts.load(inkFont(), 'NE-3').then(remeasure, () => {});
   const votes = n => `${n} electoral vote${n === 1 ? '' : 's'}`;
-  function snake(el, readEl, items, label, onPick, lead, touchPick) {
+  function snake(el, readEl, items, label, onPick, lead, touchPick, nat) {
     const { rows, tp } = tippingOf(items);
     const demEV = rows.filter(r => r.share > 50).reduce((a, r) => a + r.ev, 0);
     const paint = r => { const fill = r.col || (r.toss ? TOSS : shareColor(r.share)); return [fill, `${r === tp ? ' tp' : ''}${r.toss || isLight(fill) ? ' toss' : ''}${darkInk(fill) ? ' dk' : ''}`]; };
@@ -247,14 +247,36 @@
     el.setAttribute('role', 'group');
     el.setAttribute('aria-label', `${label}: every state from most Democratic to most Republican. The arrow keys move between states.`);
     const tpName = byAbbr[tp.abbr].name.replace(' District', '');
-    const winner = tp.share > 50 ? 'Democrats' : 'Republicans';
-    const base = `${label}: ${lead ? lead + '. The' : 'the'} tipping point is <b>${esc(tpName)}</b> at ${fmt(tp.share)} Democratic, so <b>${winner}</b> reach 270 (${demEV} Democratic electoral votes).`;
+    // The line under the bar is three figures rather than a sentence. At rest: the tipping point with its own
+    // state's share of the two-party vote, the national two-party vote (nat, the Democratic share in percent),
+    // and the electoral votes. Pointing at a state fills the same three places with that state's figures.
+    const repEV = rows.filter(r => r.share < 50).reduce((a, r) => a + r.ev, 0);
+    const verdict = lead ? lead.replace(/^a /, '') : '';
+    const head = `<div class="sr-head"><span class="sr-label">${esc(label)}</span>${verdict ? `<span class="sr-verdict ${/Democratic/.test(verdict) ? 'd' : /Republican/.test(verdict) ? 'r' : 't'}">${esc(verdict[0].toUpperCase() + verdict.slice(1))}</span>` : ''}</div>`;
+    const stat = (k, v, sub, cls = '', vcls = '') => `<div class="sr-stat${cls}"><dt>${k}</dt><dd class="sr-val${vcls}">${v}</dd><dd class="sr-sub">${sub}</dd></div>`;
+    const nameOf = n => n.length > 14 ? ' lg' : '';   // "District of Columbia" and the district names are set smaller, so no name wraps
+    const side = x => x > 50 ? 'd' : x < 50 ? 'r' : '';
+    const shareOf = x => `<span class="${side(x)}">${fmt(x)}</span>`;
+    const inState = x => `<b class="${side(x)}">${fmt(x)}</b> Democratic, two-party vote`;
+    const NAT_K = 'National <span class="wide">two-party </span>vote';   // "two-party" drops out where the column is too narrow for the full label
+    const stats = cells => `${head}<dl class="sr-stats">${cells}</dl>`;
+    const base = stats(
+      stat('Tipping point', esc(tpName), inState(tp.share), ' tp', nameOf(tpName)) +
+      (nat != null ? stat(NAT_K, shareOf(nat), `Democratic, ${fmt(100 - nat)} Republican`) : '') +
+      stat('Electoral votes', `<span class="d">${demEV}<span class="vh"> Democratic</span></span><span class="dash" aria-hidden="true">–</span><span class="r">${repEV}<span class="vh"> Republican</span></span>`, '270 to win'));
     readEl.innerHTML = base;
     const segs = [...el.querySelectorAll('.seg')];
     // The state being read is also picked out among the names above the bar and in the list.
     const hot = a => [el.querySelector('.rail'), el._list].forEach(box => box.querySelectorAll('[data-a]').forEach(x => x.classList.toggle('hot', x.dataset.a === a)));
     const rest = () => { readEl.innerHTML = base; hot(null); };
-    const show = r => { readEl.innerHTML = `<b>${esc(byAbbr[r.abbr].name)}</b>: ${votes(r.ev)}, ${fmt(r.share)} Democratic. Democrats reach ${votes(r.after)} if they win every state up to here.`; hot(r.abbr); };
+    const show = r => {
+      const isTp = r === tp, name = byAbbr[r.abbr].name;
+      readEl.innerHTML = stats(
+        stat(isTp ? 'Tipping point' : 'State', esc(name), inState(r.share), isTp ? ' tp' : '', nameOf(name)) +
+        stat('Electoral votes', String(r.ev), 'of 538') +
+        stat('Democrats reach', `<span class="d">${r.after}</span>`, `<span class="wide">electoral </span>${r.after === 1 ? 'vote' : 'votes'} with every state up to here`));
+      hot(r.abbr);
+    };
     segs.forEach((s, i) => {
       const r = rows[i];
       s.addEventListener('mouseenter', () => { if (!el._touch) show(r); });
@@ -407,17 +429,17 @@
     <div class="side r"><span class="l">in 100 <b>Republican wins</b></span> <span class="big" data-k="rep"></span></div></div>
     <div class="bal-stage"><div class="bal-arm"><div class="snake"></div></div><div class="bal-fulcrum" aria-hidden="true"><span>270</span></div></div>
     <div class="snake-key"></div>
-    <p class="snake-read"></p>
+    <div class="snake-read"></div>
     <div class="snake-more"></div>`;
   const tiltOf = d => -Math.sign(d) * 5 * Math.pow(Math.min(1, Math.abs(d)), 0.6);
-  function balance(el, items, label, pDem, pRep, onPick, more, touchPick) {
+  function balance(el, items, label, pDem, pRep, onPick, more, touchPick, nat) {
     if (!el.firstChild) el.innerHTML = BALANCE;
     const whole = v => String(Math.round(100 * v));
     countTo(el.querySelector('[data-k="dem"]'), pDem, whole);
     countTo(el.querySelector('[data-k="rep"]'), pRep, whole);
     const arm = el.querySelector('.bal-arm'), tilt = tiltOf(pDem - pRep).toFixed(2);
     arm.dataset.tilt = tilt;   // the names above the beam need to know how far its ends rise
-    snake(el.querySelector('.snake'), el.querySelector('.snake-read'), items, label, onPick, VERDICT[rateOf(pDem)], touchPick);
+    snake(el.querySelector('.snake'), el.querySelector('.snake-read'), items, label, onPick, VERDICT[rateOf(pDem)], touchPick, nat);
     el.querySelector('.snake-key').innerHTML = snakeKey(items.some(i => i.col) ? 'rate' : 'share');
     el.querySelector('.snake-more').innerHTML = more || '';
     // Read aloud as one sentence, not as loose numbers and labels.
@@ -583,14 +605,14 @@
     const hb = document.getElementById('bal-home');
     if (N && !N.fixture_run) {
       const s = N.summary, M = N.models || {}, nD = Math.round(100 * s.pDemWin), nT = Math.round(100 * s.pTie), rep = (100 - nD - nT) / 100;
-      balance(hb, views.today[0], views.today[1], s.pDemWin, rep, () => { location.hash = 'nowcast'; }, '<a href="#nowcast">See every state</a>');
+      balance(hb, views.today[0], views.today[1], s.pDemWin, rep, () => { location.hash = 'nowcast'; }, '<a href="#nowcast">See every state</a>', undefined, s.demPopular);
       ensemble(document.getElementById('ens-home'), { enns: M.enns || s, desart: M.desart || null, now: s });
       MODELS.forEach(([k]) => { const el = document.getElementById('odds-' + k); if (el && M[k]) el.textContent = Math.round(100 * M[k].pDemWin); });
       document.getElementById('hero-date').textContent = window.FORECAST ? `Published ${niceDate(window.FORECAST.published)}. ${PUB.enns && PUB.desart ? 'Final: it does not change.' : 'It changes only if an author\'s forecast that is not out yet is published.'}` : `Updated ${niceDate(N.generated_at)}. Not the forecast, which is due August 6, 2028.`;
       if (window.FORECAST) document.getElementById('hero-live').textContent = 'Final 2028 forecast';
       setGlow(s.pDemWin, rep);
     } else {
-      balance(hb, views.fc[0], '2024 forecast', NAT.pub.pDemWin, 1 - NAT.pub.pDemWin);
+      balance(hb, views.fc[0], '2024 forecast', NAT.pub.pDemWin, 1 - NAT.pub.pDemWin, undefined, undefined, undefined, NAT.pub.fc);
       document.getElementById('hero-live').textContent = 'The 2024 forecast, made 100 days before the election';
       document.getElementById('hero-date').textContent = 'The 2028 Nowcast starts with its first daily data run.';
       document.getElementById('ens-home').hidden = true;
@@ -599,7 +621,7 @@
     // than by rating; every state on the map is on the Nowcast page. Before the first daily run, the 2024 forecast.
     const live = N && !N.fixture_run;
     const line = live ? [N.states.map(s => ({ abbr: s.abbr, ev: s.ev, share: s.demShare })), views.today[1]] : views.fc;
-    snake(document.getElementById('snake-home'), document.getElementById('snake-home-read'), line[0], line[1]);
+    snake(document.getElementById('snake-home'), document.getElementById('snake-home-read'), line[0], line[1], undefined, undefined, undefined, live ? N.summary.demPopular : NAT.pub.fc);
     document.getElementById('snake-home-key').innerHTML = snakeKey('share');
     if (!live) {
       document.getElementById('lede-tp').textContent = 'The balance above lines every state up from most Democratic to most Republican, sized by electoral votes. The state that carries a candidate past 270 is the tipping point. Here is the same line-up for the 2024 forecast, shaded by each state\'s share of the vote.';
@@ -707,7 +729,7 @@
   function snake24() {
     const actual = layer24 === 'actual';
     snake(document.getElementById('snake-2024'), document.getElementById('snake-2024-read'),
-      Rv.map(r => ({ abbr: r.abbr, ev: r.ev, share: actual ? r.share : r.fc })), `${year24} ${actual ? 'result' : word24()}`);
+      Rv.map(r => ({ abbr: r.abbr, ev: r.ev, share: actual ? r.share : r.fc })), `${year24} ${actual ? 'result' : word24()}`, undefined, undefined, undefined, actual ? Y24.natActual : NATv.fc);
   }
 
   let filter24 = 'all', sort24 = { k: 'fc', dir: -1 };
@@ -881,7 +903,7 @@
       if (pinned28 !== a) pick28(a, true);
       document.getElementById('map-2028').scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
     };
-    balance(document.getElementById('bal-28'), items, window.FORECAST ? '2028 forecast' : '2028 Nowcast', s.pDemWin, rep, toMap, '', true);
+    balance(document.getElementById('bal-28'), items, window.FORECAST ? '2028 forecast' : '2028 Nowcast', s.pDemWin, rep, toMap, '', true, s.demPopular);
     ensemble(document.getElementById('ens-28'), { enns: s.enns || s, desart: s.desart, now: s });
     setGlow(s.pDemWin, rep);
     waffle(document.getElementById('waffle-28'), s.pDemWin, s.pTie);

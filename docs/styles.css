@@ -163,8 +163,7 @@ section + section { border-top: 1px solid var(--line); }
 .bal-stage::after { content: ""; display: block; height: 1px; background: linear-gradient(90deg, transparent, var(--line-2) 18%, var(--line-2) 82%, transparent); }
 .balance .snake { height: 60px; margin-top: 0; }
 .balance .mark270 { display: none; }
-.balance .snake-read { margin-top: 10px; }
-@media (min-width: 1000px) { .balance .snake-read { min-height: 1.6em; } }   /* one line at this width, so the link sits close under it */
+.balance .snake-read { margin-top: 18px; }
 @media (max-width: 760px) {
   .balance-card { padding: 20px 18px; border-radius: 18px; }
   .bal-top .side { flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -211,9 +210,44 @@ section + section { border-top: 1px solid var(--line); }
   .balance .snake-key, .snake-card .snake-key { order: 3; }
   .balance .snake-more { order: 4; }
 }
-.snake-read { margin: 0; font-size: 14px; color: var(--muted); min-height: 3.2em; max-width: none; }
-.snake-read b { color: var(--ink); font-weight: 500; }
-@media (max-width: 600px) { .snake-read { min-height: 6.4em; } }
+/* The line under a line-up, as three figures: the tipping point, its share of the two-party vote, the electoral votes.
+   Pointing at a state fills the same three places, so nothing moves. */
+.snake-read { margin: 0; max-width: none; color: var(--muted); display: grid; gap: 14px; align-content: start; }
+.sr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sr-label { font: 600 12px/1 var(--font-num); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.sr-verdict { font: 500 13px/1 var(--font-body); padding: 5px 11px 6px; border-radius: 999px; border: 1px solid; }
+.sr-verdict.d { color: var(--dem-ink); background: rgba(79, 141, 224, .12); border-color: rgba(79, 141, 224, .42); }
+.sr-verdict.r { color: var(--rep-ink); background: rgba(222, 106, 95, .12); border-color: rgba(222, 106, 95, .42); }
+.sr-verdict.t { color: var(--accent); background: rgba(242, 166, 94, .12); border-color: rgba(242, 166, 94, .42); }
+.sr-stats { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sr-stat { min-width: 0; display: grid; gap: 4px; align-content: start; padding: 2px 16px; border-left: 1px solid var(--line-2); }
+.sr-stat:first-child { padding-left: 0; border-left: 0; }
+.sr-stat dt { font: 500 12px/1.3 var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+/* The amber outline the tipping-point state wears on the bar. */
+.sr-stat.tp dt::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border: 2px solid var(--accent); border-radius: 2px; vertical-align: -1px; }
+.sr-stat dd { margin: 0; }
+.sr-stats { --v: 26px; }
+.sr-val { font: 600 var(--v)/calc(var(--v) * 1.1) var(--font-num); letter-spacing: -.01em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sr-val.lg { font-size: calc(var(--v) * .74); }   /* the line keeps its height */
+.sr-val .d { color: var(--dem-ink); } .sr-val .r { color: var(--rep-ink); }
+.sr-val .dash { margin: 0 .2em; font-weight: 400; color: var(--faint); }
+.sr-sub { font-size: 13px; line-height: 1.4; color: var(--muted); min-height: 2.8em; }
+.sr-sub b { font: 600 16px/1.2 var(--font-num); }   /* the tipping-point state's share, in the same box as its name */
+.sr-sub b.d { color: var(--dem-ink); } .sr-sub b.r { color: var(--rep-ink); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (min-width: 1000px) { .sr-stat { padding: 2px 22px; } .sr-stats { --v: clamp(26px, 2.6vw, 34px); } }
+@media (max-width: 999px) { .sr-stat dt .wide { display: none; } }   /* "two-party" drops out of the national label where it would wrap */
+@media (min-width: 1100px) { .sr-sub { min-height: 1.4em; } }   /* one line from here, so what follows sits close */
+@media (max-width: 720px) {
+  .sr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sr-stat { padding: 2px 0 2px 16px; }
+  .sr-stat:first-child { grid-column: 1 / -1; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line-2); }
+  .sr-stat:first-child .sr-sub { min-height: 1.4em; }
+  .sr-stat:nth-child(2) { padding-left: 0; border-left: 0; }
+  .sr-sub .wide { display: none; }   /* "electoral" drops out where the column is narrow */
+}
+@media (max-width: 400px) { .sr-stat dt { font-size: 11px; letter-spacing: .04em; } }
+@media (max-width: 340px) { .sr-stat:nth-child(n+2) dt { min-height: 2.6em; } .sr-stat:nth-child(n+2) .sr-sub { min-height: 4.2em; } }
 /* Under a line-up: what the colors mean, how to read a state, where to go next. */
 .snake-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: var(--muted); }
 .balance .snake-key { margin-top: 12px; }
