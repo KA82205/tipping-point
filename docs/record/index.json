@@ -222,5 +222,13 @@
 "dem_popular_vote": 51.12,
 "dem_electoral_votes": 308,
 "file": "2026-12-17T061342Z.json"
+},
+{
+"made": "2026-12-18T20:27:00Z",
+"date": "2026-12-18",
+"dem_win": 0.6089,
+"dem_popular_vote": 51.12,
+"dem_electoral_votes": 308,
+"file": "2026-12-18T202700Z.json"
 }
 ]
