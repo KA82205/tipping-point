@@ -53,3 +53,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-17T06:13:42Z,2026-12-17,0.6099,0.6072,"State approval figures refreshed: Civiqs copy of December 16, 2026 (was December 14, 2026). Settings changed: approval.state_csv_as_of ""2026-12-14"" to ""2026-12-16""."
 2026-12-18T05:14:11Z,2026-12-18,0.6072,0.6072,"Not read on this run, so the last good copy was used: the approval polls from VoteHub, the vice president's ratings."
 2026-12-18T20:27:00Z,2026-12-18,0.6072,0.6089,"State approval figures refreshed: Civiqs copy of December 17, 2026 (was December 16, 2026). Settings changed: approval.state_csv_as_of ""2026-12-16"" to ""2026-12-17""."
+2026-12-19T05:14:09Z,2026-12-19,0.6089,0.6082,Approval average: still 34.4% approve; out: Verasight to Oct 19.
