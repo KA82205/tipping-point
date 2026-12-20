@@ -582,11 +582,14 @@ dialog.contact h2 { font-size: clamp(26px, 4vw, 34px); line-height: 1.1; margin:
 /* Footer: who made it */
 .made-by { display: inline-flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 12px 16px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel); color: var(--ink); text-decoration: none; transition: border-color .15s; }
 .made-by:hover { border-color: var(--faint); }
-.made-by span:not(.li-badge) { display: grid; gap: 2px; }
+.made-by span:not(.li-badge):not(.coffee-badge) { display: grid; gap: 2px; }
 .made-by small { font: 600 11px var(--font-body); color: var(--faint); }
 .made-by b { font-weight: 600; font-size: 15px; }
 .made-by > svg { color: var(--muted); margin-left: 12px; }
 .li-badge { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: #0a66c2; color: #fff; }
+.coffee-badge { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: var(--accent); color: #1c1307; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.foot-links .made-by { margin-bottom: 0; }
 @media (max-width: 600px) {
   .site-head .brand { order: 0; }
   .contact-btn { order: 1; margin-left: auto; padding: 6px 11px; font-size: 13px; }
