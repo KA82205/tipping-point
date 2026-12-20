@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import tempfile
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -481,9 +482,112 @@ def test_a_note_that_a_source_was_not_read_is_not_an_input():
     assert daily_log.describe_changes(rec(down), rec(down)) == [] and daily_log.describe_changes(rec(down), rec(plain)) == ["Read again: the approval polls from PollResults, the state indexes of OH, Wikipedia."]
 
 
+class VoteHubPages:
+    """VoteHub's list as polling.votehub.com gives it, for approval.fetch_votehub (in place of the network): newest first,
+    {"items": [...], "total": n}, a page at a time by the limit and offset in the address. before(n) runs ahead of the
+    n-th request, to let a test change the list while the pages are being read."""
+
+    def __init__(self, feed, before=None, say_total=None, ignore_paging=False):
+        self.feed, self.before, self.say_total, self.ignore_paging, self.asked = feed, before, say_total, ignore_paging, []
+
+    def __call__(self, req, timeout=None):
+        url = req.full_url
+        self.asked.append(url)
+        if self.before:
+            self.before(len(self.asked), self.feed)
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        limit, offset = (50, 0) if self.ignore_paging else (int(q["limit"][0]), int(q["offset"][0]))
+        total = len(self.feed) if self.say_total is None else self.say_total
+        return io.BytesIO(json.dumps({"items": self.feed[offset:offset + limit], "total": total}).encode())
+
+
+def read_votehub(feed, url="https://polling.votehub.com/polls?poll_type=approval&subject=Donald%20Trump", **kw):
+    """approval.fetch_votehub over a stand-in list; returns (what it read, the stand-in, to see what was asked)."""
+    real = approval.urllib.request.urlopen
+    stand_in = approval.urllib.request.urlopen = VoteHubPages(feed, **kw)
+    try:
+        return approval.fetch_votehub(url), stand_in
+    finally:
+        approval.urllib.request.urlopen = real
+
+
+def test_votehub_is_read_a_page_at_a_time_and_the_whole_list_or_nothing():
+    """VoteHub's list now comes 50 polls to a page unless the address asks for more, with the number it holds in all.
+    Every page is read, so that the average does not rest on the newest 50. The read is refused when the pages end with
+    fewer polls than the list says it holds (a few short are the list: polls are taken out now and then); a poll added
+    while the pages are read, which pushes one onto the next page, is met by reading once more; a poll that comes twice
+    counts once. The older forms of the answer still read, and an answer in no form we know is refused."""
+    feed = [vh(i) for i in range(1234)]
+    got, asked = read_votehub(feed)
+    assert got == feed and len(asked.asked) == 3
+    assert all("limit=500" in u and u.startswith("https://polling.votehub.com/polls?poll_type=approval&subject=Donald%20Trump&") for u in asked.asked)
+    assert [u.rsplit("offset=", 1)[1] for u in asked.asked] == ["0", "500", "1000"]
+    assert read_votehub([])[0] == [] and read_votehub(feed[:5])[0] == feed[:5]
+
+    late = vh("late")                         # a poll arrives between the second and the third page
+    def arrives(n, rows):
+        if n == 3:
+            rows.insert(0, late)
+    got, asked = read_votehub(list(feed), before=arrives)
+    assert len(got) == 1235 and got[0] == late and len({p["id"] for p in got}) == 1235 and len(asked.asked) == 6, (len(got), len(asked.asked))
+
+    got, _ = read_votehub(feed, say_total=1238)               # four short of its own count: the whole list
+    assert got == feed
+    for bad, said in ((dict(say_total=1300), "cut off: 1234 polls read of the 1300"),            # more short than that
+                      (dict(ignore_paging=True), "cut off: 50 polls read of the 1234")):         # an answer that ignores the pages
+        try:
+            read_votehub(feed, **bad)
+        except approval.CutOff as e:
+            assert said in str(e) and isinstance(e, approval.FeedError) and e.rows, (said, str(e))
+        else:
+            raise AssertionError(f"a list that is not the whole of it was accepted ({said})")
+
+    for form in (feed[:7], {"polls": feed[:7]}):              # the forms before December 2026
+        real = approval.urllib.request.urlopen
+        approval.urllib.request.urlopen = lambda req, timeout=None, form=form: io.BytesIO(json.dumps(form).encode())
+        try:
+            assert approval.fetch_votehub("https://example.org/polls?x=1") == feed[:7]
+        finally:
+            approval.urllib.request.urlopen = real
+    for form, said in (("a string", "not a list of polls"), ({"detail": "gone"}, "without a list of polls"), ({"items": "no"}, "without a list of polls")):
+        real = approval.urllib.request.urlopen
+        approval.urllib.request.urlopen = lambda req, timeout=None, form=form: io.BytesIO(json.dumps(form).encode())
+        try:
+            approval.fetch_votehub("https://example.org/polls?x=1")
+        except approval.FeedError as e:
+            assert said in str(e), (said, str(e))
+        else:
+            raise AssertionError(f"an answer in no known form was read ({said})")
+        finally:
+            approval.urllib.request.urlopen = real
+
+
+def test_the_vice_president_is_asked_for_by_name():
+    """VoteHub matches a subject by its name as it writes it ("JD Vance"), and finds nobody under a slug ("jd-vance").
+    The readers of another subject's polls are given the name, which is what goes into the address, and keep the slug
+    for the copy they save. With no name they ask for the slug, as before. The three addresses are VoteHub's new one."""
+    for key in ("votehub_url", "votehub_fav_url", "votehub_subject_approval_url"):
+        assert CFG["approval"][key].startswith("https://polling.votehub.com/polls?poll_type="), key
+    VP = [vh(f"vp{i}", subject="JD Vance") for i in range(6)]
+    with tempfile.TemporaryDirectory() as d:
+        with Read(d, [vh(i) for i in range(30)], [pr(i) for i in range(40)], [match(i) for i in range(20)],
+                  {"poll_type=approval&subject=JD%20Vance": VP, "poll_type=favorability&subject=JD%20Vance": VP[:2],
+                   "poll_type=favorability&subject=Donald%20Trump": VP[:3]}) as r:
+            assert r.appr("jd-vance", "JD Vance") == VP and r.fav("jd-vance", "JD Vance") == VP[:2]
+            assert r.fav("donald-trump", "Donald Trump") == VP[:3] and r.degraded == []
+            asked, inner = [], approval.fetch_votehub                 # what the address says: the name when there is one, else the slug
+            approval.fetch_votehub = lambda url: (asked.append(url), inner(url))[1]
+            r.appr("jd-vance")
+            r.appr("jd-vance", "JD Vance")
+            assert [u.rsplit("subject=", 1)[1] for u in asked] == ["jd-vance", "JD%20Vance"], asked
+        assert {"votehub_approval_jd-vance.json", "votehub_favorability_jd-vance.json", "votehub_favorability_donald-trump.json"} <= set(os.listdir(d))
+
+
 if __name__ == "__main__":
     test_a_read_that_is_not_the_whole_feed_is_refused()
     test_a_bad_read_never_replaces_the_last_good_copy()
+    test_votehub_is_read_a_page_at_a_time_and_the_whole_list_or_nothing()
+    test_the_vice_president_is_asked_for_by_name()
     test_one_source_down_does_not_move_the_average()
     test_the_feed_others_read_says_what_was_carried_over()
     test_figures_no_poll_can_have_are_left_out()

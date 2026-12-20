@@ -1,7 +1,7 @@
 """Presidential approval inputs.
 
 National level: an average of public polls from the VoteHub Polling API
-(api.votehub.com, CC BY 4.0) and PollResults.org. One entry per pollster (its latest
+(polling.votehub.com, CC BY 4.0) and PollResults.org. One entry per pollster (its latest
 poll in the window), weighted by sample size and recency. Internal and partisan polls
 are dropped. The average is of approval among all adults, the group the paper
 measures, and by default it is taken from the surveys the paper's own figures come
@@ -43,12 +43,55 @@ class CutOff(FeedError):
         self.rows = rows
 
 
-def fetch_votehub(url):
-    """VoteHub returns a plain list of polls (older docs show {"polls": [...]}); accept both."""
+VOTEHUB_PAGE = 500     # polls asked for at a time: VoteHub's list gives 50 unless asked for more, and refuses a very large page
+
+
+def _votehub_get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "100-days-out-forecast/1.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        data = json.load(r)
-    return data["polls"] if isinstance(data, dict) else data
+        return json.load(r)
+
+
+def fetch_votehub(url):
+    """VoteHub's list of polls, newest first. VoteHub moved its polling API from api.votehub.com to polling.votehub.com
+    in December 2026; there the list comes a page at a time, {"items": [...], "total": n}, so every page is read
+    (limit and offset are added to the address). The read is refused (CutOff) when the pages end with fewer polls than
+    the feed's own count of them, a few short allowed for a poll taken out while they were being read. A poll added
+    while they were being read can push one onto the next page, so a short count is read once more before it is
+    judged, and a poll that comes twice is kept once. The older forms, a plain list or {"polls": [...]}, still read."""
+    sep = "&" if "?" in url else "?"
+    out, total = [], None
+    for attempt in (1, 2):
+        got, total = [], None
+        for _ in range(40):
+            data = _votehub_get(f"{url}{sep}limit={VOTEHUB_PAGE}&offset={len(got)}")
+            if isinstance(data, list):
+                return data
+            if not isinstance(data, dict):
+                raise FeedError("not a list of polls")
+            if "items" not in data:
+                if not isinstance(data.get("polls"), list):
+                    raise FeedError("a page without a list of polls")
+                return data["polls"]
+            if not isinstance(data["items"], list):
+                raise FeedError("a page without a list of polls")
+            if isinstance(data.get("total"), int) and not isinstance(data["total"], bool):
+                total = data["total"]
+            got += data["items"]
+            if not data["items"] or (len(got) >= total if total is not None else len(data["items"]) < VOTEHUB_PAGE):
+                break
+        out, seen = [], set()
+        for p in got:
+            i = p.get("id") if isinstance(p, dict) else None
+            if i is not None:
+                if i in seen:
+                    continue
+                seen.add(i)
+            out.append(p)
+        short = 0 if total is None else total - len(out)
+        if short <= 0 or (attempt == 2 and short <= max(5, total // 50)):
+            return out
+    raise CutOff(f"cut off: {len(out)} polls read of the {total} the feed says it holds", out)
 
 
 def _iso(d):

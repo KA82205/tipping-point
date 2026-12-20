@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+import urllib.parse
 import urllib.request
 
 import approval  # noqa: E402
@@ -477,10 +478,10 @@ def read_poll_feeds(cfg, fx, cache, degraded, today=None, how=None):
             p = os.path.join(fx, "wiki_" + slug(title) + ".txt")
             return open(p).read() if os.path.exists(p) else ""
 
-        def fav(subject_slug):
+        def fav(subject_slug, subject_name=None):
             return fx_json(f"fav_{subject_slug}.json", [])
 
-        def appr(subject_slug):
+        def appr(subject_slug, subject_name=None):
             return fx_json(f"appr_{subject_slug}.json", [])
         pres_raw = (fx_json("pollresults_president.json", {}) or {}).get("results", [])
         return polls, pr_raw, pres_raw, pres_stale, wiki, fav, appr
@@ -525,9 +526,11 @@ def read_poll_feeds(cfg, fx, cache, degraded, today=None, how=None):
     # favorability beside his). Each is saved like the feeds above, so that a failed read is not taken for a subject
     # nobody has polled.
     def _subject(kind, key):
-        def get(subject_slug):
+        def get(subject_slug, subject_name=None):
+            # VoteHub now matches a subject by its name as it writes it ("JD Vance"), not by a slug; with no name given, the slug is asked for.
             name = f"VoteHub {kind} polls of {subject_slug}"
-            rows, why = fresh_or_saved(name, lambda: approval.fetch_votehub(cfg["approval"][key].format(slug=subject_slug)),
+            ask = urllib.parse.quote(subject_name or subject_slug)
+            rows, why = fresh_or_saved(name, lambda: approval.fetch_votehub(cfg["approval"][key].format(slug=subject_slug, name=ask)),
                                        os.path.join(cache, f"votehub_{kind}_{subject_slug}.json"), "polls", today, marks)
             keep_marks()
             if why:
@@ -1030,8 +1033,8 @@ def main():
             """A subject's polls as read, less any that are about somebody else or carry figures no poll can."""
             return [p for p in rows or [] if isinstance(p, dict) and (p.get("subject") in (None, "") or candidates.same_person(p["subject"], who))
                     and not approval.believable(p, pos, neg)]
-        sources = {"approval": (about(appr(vp_slug), sitting_vp, "approve", "disapprove"), national_polls),
-                   "favorability": (about(fav(vp_slug), sitting_vp, "fav", "unfav"), about(fav(pres_slug), cfg["election"]["incumbent_president"], "fav", "unfav"))}
+        sources = {"approval": (about(appr(vp_slug, sitting_vp), sitting_vp, "approve", "disapprove"), national_polls),
+                   "favorability": (about(fav(vp_slug, sitting_vp), sitting_vp, "fav", "unfav"), about(fav(pres_slug, cfg["election"]["incumbent_president"]), cfg["election"]["incumbent_president"], "fav", "unfav"))}
         gap, gap_basis = None, "no approval or favorability polls of the vice president in the window"
         # Prefer job approval with 3 or more polls of the vice president, looking further back if
         # the usual window is thin; then favorability the same way; then whatever there is.
