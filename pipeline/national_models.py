@@ -11,7 +11,8 @@ before that one only, with that year's inputs. Reruns are marked with an asteris
 Where the forecasts come from
   Issues and Leaders   Graefe. 2012 (Nov 5), 2016 (Oct 10), 2020 (Aug 19) and 2024 (Election Eve): table 1 and text of
                        Graefe (2025), doi:10.1177/20531680251367314. 2008 is rerun from the Election Eve scores in
-                       table 1 of Graefe (2016), doi:10.1177/2053168016679364.
+                       table 1 of Graefe (2016), doi:10.1177/2053168016679364. The typical miss of the model's fit on
+                       Election Eve and 100 days out is worked out from the R2 of each in table 2 of Graefe (2025).
   Big-issue            Graefe and Armstrong. 2012 is the Election Eve forecast given in Graefe and Armstrong (2014),
                        doi:10.1017/psrm.2013.28; 2024 is the last daily one, https://pollyvote.com/data/us24/bigissue.csv.
                        2008, 2016 and 2020 are rerun from the figures behind PollyVote's table of past elections,
@@ -73,6 +74,9 @@ BIG_ISSUE = {y: (f - 25.4) / 54.5 for y, f in BIG_ISSUE_TABLE.items()}
 # Issue-handling and leadership scores on Election Eve.
 ISSUES_LEADERS = {1972: (61.6, 66.7), 1976: (46.7, 53.8), 1980: (42.3, 43.0), 1984: (55.3, 71.2), 1988: (56.4, 51.2), 1992: (40.2, 56.6),
                   1996: (60.0, 54.3), 2000: (52.6, 49.5), 2004: (51.2, 57.0), 2008: (44.1, 47.3), 2012: (51.9, 52.2)}
+
+# How well the model fits the elections from 1972 to 2020 with the polls of each day: R2, table 2 of Graefe (2025).
+ISSUES_LEADERS_R2 = {"Election Eve": 0.965, "100 days out": 0.335}
 
 PUBLISHED = {
     "Issues and Leaders": {2012: 51.3, 2016: 52.1, 2020: 48.6, 2024: 49.8},
@@ -169,6 +173,9 @@ def main():
         c = cells(row)
         last = "—" if row[5] is None else f"{row[5]:.1f}"
         print(f"{row[0]:26}" + "".join(f"{x:>7}" for x in c[:5]) + f"{c[5]:>11}{c[6]:>15}{last:>21}")
+    spread = np.var([SHARE[y] for y in range(1972, 2021, 4)])
+    early = {day: float(np.sqrt((1 - r2) * spread)) for day, r2 in ISSUES_LEADERS_R2.items()}
+    print("Issues and Leaders, typical miss of its fit over 1972 to 2020: " + ", ".join(f"{d} {m:.1f}" for d, m in early.items()))
     if "--check" in sys.argv:
         check_page(rows)
 
