@@ -287,6 +287,7 @@ python pipeline/put_in.py desart TABLE.csv --published DATE   # put an author's 
 python pipeline/backtest_2008_2024.py FOLDER    # the Method page's track record and checks, from the papers' replication files
 python pipeline/make_archive.py FOLDER          # the Archive page's 2008 to 2020, state by state (docs/archive.js)
 python pipeline/midterms.py FOLDER              # the Method page's check of midterms, from a clone of fivethirtyeight/election-results
+python pipeline/national_models.py --check      # the Method page's comparison with other national forecasts, checked against the page
 ```
 
 Build `docs/data.js` and `docs/us-states.js` first (see the workflow), then open

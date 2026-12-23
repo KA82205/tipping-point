@@ -341,6 +341,28 @@ svg.usmap text.grp { font: 11px var(--font-body); fill: var(--muted); }
 /* A table whose cells carry a figure and, under it, a short list. */
 .mt-wrap td { white-space: normal; vertical-align: top; }
 .mt-wrap td span { display: block; font: 13px/1.4 var(--font-body); color: var(--muted); }
+/* The comparison with other national forecasts: each model with its authors under it, this site's row picked out, the
+   mark on a back-test hung outside the number so the decimals still line up, and a gap before the averages. */
+.mt-models { max-width: 860px; }
+.mt-models tbody th { color: var(--ink); }
+.mt-models tbody th span { display: block; font-size: 12.5px; font-weight: 400; line-height: 1.35; color: var(--faint); }
+.mt-models .bt { position: absolute; color: var(--faint); }
+.mt-models tr.us th, .mt-models tr.us td { font-weight: 600; color: var(--accent); }
+.mt-models tr > :nth-last-child(2) { padding-left: 40px; }
+.mt-models tbody tr:last-child > * { border-bottom: 0; }
+@media (max-width: 600px) {
+  .mt.mt-models { font-size: 13px; }
+  .mt.mt-models th, .mt.mt-models td { padding-left: 4px; padding-right: 4px; }
+  .mt.mt-models tr > :first-child { padding-left: 0; }
+  .mt.mt-models tr > :nth-last-child(2) { padding-left: 12px; }
+  .mt.mt-models tr > :last-child { padding-right: 0; }
+  .mt.mt-models td { font-size: 14px; }
+  .mt.mt-models tbody th span { font-size: 12px; }
+}
+@media (max-width: 380px) {
+  .mt.mt-models th, .mt.mt-models td { padding-left: 2px; padding-right: 2px; }
+  .mt.mt-models tr > :nth-last-child(2) { padding-left: 8px; }
+}
 /* File names and long links in the Method page's notes may break anywhere, so they never widen a phone's page. */
 .method code, .method p a { overflow-wrap: anywhere; }
 
