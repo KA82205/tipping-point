@@ -61,3 +61,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-22T15:14:31Z,2026-12-22,0.5988,0.6009,Approval average: 34.2% approve (was 34.3%); in: YouGov to Dec 21. Head-to-head polls: Democrats average 51.6% in 47 matchups (was 51.6% in 46); in: YouGov Dec 21 (Pete Buttigieg v Ron DeSantis).
 2026-12-23T05:02:59Z,2026-12-23,0.6009,0.6131,Approval average: 33.5% approve (was 34.2%); out: YouGov to Oct 23.
 2026-12-23T15:14:22Z,2026-12-23,0.6131,0.612,State economies: now through November 2026 (was October 2026).
+2026-12-23T19:04:40Z,2026-12-23,0.612,0.6144,"State approval figures refreshed: Civiqs copy of December 22, 2026 (was December 21, 2026). Settings changed: approval.state_csv_as_of ""2026-12-21"" to ""2026-12-22""."
