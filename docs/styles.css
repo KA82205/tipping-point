@@ -285,6 +285,11 @@ section + section { border-top: 1px solid var(--line); }
 .figs .v.d-ink { color: var(--dem-ink); } .figs .v.r-ink { color: var(--rep-ink); }
 .figs-3 { grid-template-columns: repeat(3, 1fr); }
 @media (max-width: 860px) { .record, .figs { grid-template-columns: repeat(2, 1fr); } .figs-3 { grid-template-columns: 1fr; } }
+/* Five figures: one row on a wide screen; else three across with the electoral votes, the longest, over two; on a phone the electoral votes
+   across the top, then the two counts of 50 side by side, then the two misses */
+.figs-5 { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 1160px) { .figs-5 { grid-template-columns: repeat(3, 1fr); } .figs-5 > :nth-child(2) { grid-column: span 2; } }
+@media (max-width: 860px) { .figs-5 { grid-template-columns: repeat(2, 1fr); } .figs-5 > :nth-child(2) { grid-column: 1 / -1; order: -1; } .figs-5 > :nth-child(3), .figs-5 > :nth-child(4) { order: 1; } }
 
 /* ---------- Map desk ---------- */
 .desk { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }

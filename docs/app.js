@@ -761,10 +761,15 @@
     const inside = st.filter(r => r.share >= r.lo && r.share <= r.hi).length;
     const correct = st.filter(r => (r.fc > 50) === (r.share > 50)).length;
     const { name: who, ev, act, called } = won24();
+    // The national vote, scored as in the panel beside the map: the forecast's national figure against the result.
+    // Many figures are kept to two decimals, so a gap of 0.05 can come out a hair under it; the small addition rounds it up, as 0.05 should.
+    const ne = NATv.fc - Y24.natActual, nm = (Math.abs(ne) + 1e-9).toFixed(1);
+    const side = +nm === 0 ? '' : `, in ${ne > 0 ? Y24.dem : Y24.rep}'s favor`;
     document.getElementById('figs-2024').innerHTML = [
       [`${correct}/${st.length}`, 'States called'],
       [ev === act ? `${ev} = ${act}` : `${ev} vs ${act}`, `${who} electoral votes, ${w} and actual. <b>Winner ${called ? 'called' : 'missed'}.</b>`],
       [`${mae.toFixed(1)} pts`, 'Average state miss'],
+      [`${nm} pts`, `National miss${side}`],
       [`${inside}/${st.length}`, 'States inside the 90% range'],
     ].map(([v, l]) => `<div><span class="v">${v}</span><span class="l">${l}</span></div>`).join('');
     document.getElementById('h-2024').innerHTML = `${year24}: the <span class="nw">${w}</span> against the result`;
