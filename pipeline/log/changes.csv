@@ -65,3 +65,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-24T16:14:20Z,2026-12-24,0.6144,0.6144,Primary polling updated: JD Vance at 34.3% of his party's field (was 34.1%).
 2026-12-24T18:14:05Z,2026-12-24,0.6144,0.6144,Primary polling updated.
 2026-12-25T03:10:38Z,2026-12-24,0.6144,0.6136,"State approval figures refreshed: Civiqs copy of December 24, 2026 (was December 22, 2026). Settings changed: approval.state_csv_as_of ""2026-12-22"" to ""2026-12-24""."
+2026-12-25T05:14:24Z,2026-12-25,0.6136,0.6169,Vice-president adjustment: +2.5 points (was +3.1); 7 polls that asked about both from the last 240 days; counted at 35% of +7.2 until there are 20 polls.
