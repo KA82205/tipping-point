@@ -1383,6 +1383,8 @@
     set('[data-layer28="tracker"]', '2028 forecast');
     set('[data-snake="today"]', '2028 forecast');
     set('#hero-live', 'Final 2028 forecast');
+    const runs = document.getElementById('hero-method');
+    if (runs) runs.innerHTML = `This site ran the <b>Equal-Weight Average of State Estimates (EASE)</b> model daily until the final forecast, which was published on <span class="nw">${new Date(F.published.length === 10 ? F.published + 'T12:00:00' : F.published).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</span>.`;
     const lede = document.getElementById('lede-28');
     const half = k => PUB[k] ? pubName(k, true) : k === 'enns'
       ? `the site's own run of Enns and colleagues' model on approval polls conducted June 1 to July 30, 2028 and the economy through ${F.economy && F.economy.through ? monthName(F.economy.through).split(' ')[0] : 'June'}, standing in until their forecast is out`

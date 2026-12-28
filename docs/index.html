@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261228a">
+<link rel="stylesheet" href="styles.css?v=20261228b">
 <!-- Visit counts (Umami: no cookies, nothing personal). Each tab is counted as a page, since the counter skips changes after "#" on its own. Opening a page with ?nocount stops counting this browser's visits; ?count starts it again. -->
 <script defer src="https://cloud.umami.is/script.js" data-website-id="4be075b2-958d-443d-b59a-8b27653af35e" data-domains="ka82205.github.io" data-do-not-track="true"></script>
 <script>try { if (/[?&]nocount\b/.test(location.search)) localStorage.setItem("umami.disabled", "1"); if (/[?&]count\b/.test(location.search)) localStorage.removeItem("umami.disabled"); } catch (e) {}
@@ -52,7 +52,7 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
     <div class="hero-copy">
       <div class="hero-title">
         <h1>Which way is 2028 tipping?</h1>
-        <p class="method-name">Equal-Weight Average of State Estimates <b>(EASE)</b></p>
+        <p class="method-name" id="hero-method">This site runs the <b>Equal-Weight Average of State Estimates (EASE)</b> model daily, until the final forecast, which is expected to be published on <span class="nw">August 6th, 2028</span>.</p>
       </div>
       <div class="stack">
         <p class="lede">A daily Nowcast of the presidential race, built as the average of two published models: the State Presidential Approval/State Economy Model by Peter K. Enns and colleagues, and Jay DeSart's long-range model. One reads how voters rate the president and how state economies are doing; the other reads early head-to-head polls.</p>
@@ -809,6 +809,6 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
 <script src="forecast.js" onerror="void 0"></script>
 <script src="engine.js?v=20261120a"></script>
 <script src="combine.js?v=20261120a"></script>
-<script src="app.js?v=20261228a"></script>
+<script src="app.js?v=20261228b"></script>
 </body>
 </html>
