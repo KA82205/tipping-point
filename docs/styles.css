@@ -59,6 +59,10 @@ main:focus { outline: none; }
 .brand .logo { display: inline-flex; width: 34px; transition: transform .5s cubic-bezier(.3, 1.6, .5, 1); transform-origin: 50% 90%; }
 .brand .logo svg { width: 100%; height: auto; display: block; }
 .brand:hover .logo { transform: rotate(7deg); }
+/* The logo's second line: the method's short name, in the narrow sans at the width of the name above it */
+.brand-name { display: grid; gap: 5px; }
+.brand-name small { font: 500 12.5px/1 var(--font-num); letter-spacing: .02em; color: var(--muted); }
+.brand-name small b { font-weight: 600; color: var(--ink); }
 /* Tippy, the site's cow: a short note beside a chart, the cow rising from the box's lower edge */
 .tippy { display: flex; align-items: flex-end; gap: 14px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 16px; padding: 18px 22px 0 10px; overflow: hidden; }
 .tippy img { flex: none; width: 110px; height: auto; display: block; }
@@ -138,6 +142,11 @@ section + section { border-top: 1px solid var(--line); }
 .hero { padding: 64px 0 60px; display: grid; gap: 36px; grid-template-columns: minmax(0, 1fr); }
 .hero-copy { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 20px 48px; align-items: center; }
 .hero-copy .stack { gap: 20px; }
+/* The method's full name, set under the headline like the second line of a logo. Its size follows the headline's, so on a wide
+   screen it ends where the headline does. */
+.hero-title { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.method-name { font: 500 clamp(13.5px, 1.318vw, 16px)/1.45 var(--font-num); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); text-wrap: balance; }
+.method-name b { font-weight: 600; color: var(--ink); white-space: nowrap; }
 .hero-copy > .tippy { grid-column: 2; }   /* Tippy's hello sits under the buttons, so the headline stays level with them */
 .hero .lede { max-width: 58ch; }
 #view-home p.small { max-width: 56ch; }   /* small print at a readable measure */
@@ -556,7 +565,7 @@ table.polls td small.asked { display: block; color: var(--muted); font-size: .85
   /* The answer first: headline, then the odds, then the explanation. */
   .hero { padding: 28px 0 40px; gap: 22px; }
   .hero-copy { display: contents; }
-  .hero-copy h1 { order: 0; }
+  .hero-title { order: 0; gap: 12px; }
   .hero .balance-card, .hero .ensemble { order: 1; }
   .hero .ensemble { margin-top: -8px; }
   .hero-copy .stack, .hero-copy > .tippy { order: 2; }

@@ -3,7 +3,8 @@
 **Live site: https://ka82205.github.io/tipping-point/** (checked every hour, updated when a poll or a figure is new)
 
 A personal, non-commercial forecast of the 2028 US presidential election. It runs two published
-models state by state and averages them half and half:
+models state by state and averages them half and half, a method called the
+**Equal-Weight Average of State Estimates (EASE)**:
 
 - the **State Presidential Approval/State Economy Model** (Enns, Colner, Kumar & Lagodny,
   *PS: Political Science & Politics*, 2024, doi:10.1017/S1049096524000994, CC BY-NC 4.0), and

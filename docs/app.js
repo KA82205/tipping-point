@@ -459,7 +459,7 @@
     el.style.setProperty('--cols', have.length > 1 ? Array(have.length + 1).fill('minmax(0, 1fr)').join(' auto ') : 'minmax(0, 1fr)');
     el.innerHTML = have.length > 1
       ? have.map(([k, name, by]) => card('m-' + k, name, PUB[k] ? `${by}, as published ${pubDay(k)}` : by, m[k])).join('<span class="op" aria-hidden="true">+</span>') + '<span class="op" aria-hidden="true">=</span>' +
-        card('now', 'The Nowcast', 'Their average, state by state', m.now)
+        card('now', 'The Nowcast', 'Their equal-weight average, state by state (EASE)', m.now)
       : card('now', 'The Nowcast', 'The state-level approval and fundamentals model alone today', m.now);
   }
   // The light at the top of the page leans toward whoever is ahead.
