@@ -72,3 +72,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-28T16:14:33Z,2026-12-28,0.6167,0.6169,Primary polling updated: JD Vance at 33.7% of his party's field (was 34.0%).
 2026-12-29T22:24:05Z,2026-12-29,0.6169,0.6159,"State approval figures refreshed: Civiqs copy of December 28, 2026 (was December 25, 2026). Settings changed: approval.state_csv_as_of ""2026-12-25"" to ""2026-12-28""."
 2026-12-31T02:23:10Z,2026-12-30,0.6159,0.6159,Code changed: pipeline/update.py.
+2026-12-31T05:14:13Z,2026-12-31,0.6159,0.6161,Primary polling updated: JD Vance at 33.4% of his party's field (was 33.7%).
