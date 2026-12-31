@@ -1,7 +1,8 @@
 # The daily record
 
-Kept for later research. Nothing on the site reads these files. The daily run writes them
-(`pipeline/daily_log.py`); do not edit them by hand.
+Kept for later research. The daily run writes them (`pipeline/daily_log.py`); do not edit them by hand. The site does
+not read them itself: the charts in each state's analysis and "Since last week" come from `daily.csv` and `states.csv`
+through `pipeline/state_days.py`.
 
 - `daily.csv`: one row a day. The Democrat's chance, the popular vote, the electoral count, each model on its
   own, and the inputs behind them. Opens in Excel.
