@@ -18,7 +18,8 @@ would use today. The site's Method page documents every equation, test and depar
 
 - `docs/` is the website (plain HTML/CSS/JS, no build step). `docs/engine.js` is the approval and
   fundamentals model and the simulation; `docs/combine.js` adds the long-range model and averages
-  the two. The same code runs in the update and in the browser.
+  the two. The same code runs in the update and in the browser. `docs/breakdown.js` takes a state's
+  number apart for the state pages; it changes nothing in the Nowcast.
 - `pipeline/` fetches the data, builds the model inputs, runs both models and writes
   `docs/nowcast.js` and `docs/history.js`. It also keeps a daily record in `pipeline/log/` and every
   Nowcast that differed from the one before it in `docs/record/` (see below).
@@ -182,7 +183,8 @@ opened for writing again. `docs/record/index.json` lists them. The files are on 
 `record/index.json`.
 
 **The daily record.** For later research, every run that goes through also writes to `pipeline/log/`
-(`pipeline/daily_log.py`). Nothing on the site reads it.
+(`pipeline/daily_log.py`). `pipeline/state_days.py` makes two small files for the site from it:
+`docs/states.js`, every state day by day, and `docs/week.js`, the Nowcast as it stood a week ago.
 
 - `daily.csv`: one row a day, the headline numbers and the inputs behind them
 - `states.csv`: one row a day for every state and district
@@ -272,6 +274,14 @@ own figures. `python pipeline/state_gap_scale.py <replication folder> <first-ter
 reproduces this from the authors' replication file and saved copies of the page source of Civiqs's
 two finished trackers; neither is kept in this repository.
 
+## State pages and "Since last week"
+
+Every state and district has an analysis of its own inside the Nowcast tab, at an address like `#pennsylvania`
+(`#pa` works too): the odds, where its number comes from, what would bring it to a coin flip, what winning
+it goes with in the simulations, its line day by day, and how the method did there in 2008 to 2024. "Since last
+week" is on the Overview and compares today with the end of the day a week before. Both are worked out in the
+browser from the published Nowcast and the daily record. The Method page says how.
+
 ## Run locally
 
 ```
@@ -280,7 +290,9 @@ python pipeline/tests/test_candidates.py        # nominee detection and head-to-
 python pipeline/tests/test_runs.py              # when a run is made: the script run three times in a scratch copy
 python pipeline/tests/test_guards.py            # what a bad answer from a source does: last good copies, impossible figures
 python pipeline/tests/test_freeze.py            # the two years ahead on simulated dates, with and without things missing
+python pipeline/tests/test_state_days.py        # the files behind the state pages and "Since last week"
 node pipeline/tests/test_uncertainty.js         # reproduces the paper's 2024 odds (Harris about 27 in 100)
+node pipeline/tests/test_breakdown.js           # each state's parts add up to its number, in all 56
 python pipeline/tests/make_fixtures.py          # fake data for an offline run...
 python pipeline/update.py --fixtures pipeline/tests/fixtures   # ...shown with a TEST DATA flag
 python pipeline/update.py                       # live data (needs FRED_API_KEY)

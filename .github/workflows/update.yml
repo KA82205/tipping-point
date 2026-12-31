@@ -73,7 +73,9 @@ jobs:
           python pipeline/tests/test_watch.py
           python pipeline/tests/test_guards.py
           python pipeline/tests/test_freeze.py
+          python pipeline/tests/test_state_days.py
           node pipeline/tests/test_uncertainty.js
+          node pipeline/tests/test_breakdown.js
 
       # State approval comes from Civiqs, whose site does not allow automatic reads. Its figures are brought over by hand:
       # the converter page (docs/civiqs.html) makes a data file inside a browser, and that file, committed to pipeline/inbox,
@@ -109,7 +111,7 @@ jobs:
           git config user.name "forecast-bot"
           git config user.email "forecast-bot@users.noreply.github.com"
           git add -A pipeline/inbox pipeline/state_approval.csv pipeline/config.json
-          for p in docs/watch.json docs/nowcast.js docs/live.js docs/history.js docs/forecast.js docs/record pipeline/history.json pipeline/frozen pipeline/cache pipeline/log docs/data.js docs/us-states.js pipeline/results_2024.json; do
+          for p in docs/watch.json docs/nowcast.js docs/live.js docs/history.js docs/states.js docs/week.js docs/forecast.js docs/record pipeline/history.json pipeline/frozen pipeline/cache pipeline/log docs/data.js docs/us-states.js pipeline/results_2024.json; do
             if [ -e "$p" ]; then git add -f "$p"; fi
           done
           if git diff --cached --quiet; then

@@ -19,6 +19,7 @@ Every input is gathered automatically:
 Writes:
     docs/nowcast.js      window.NOWCAST, read by the site (incl. inputs for the matchup builder)
     docs/history.js      window.NOWCAST_HISTORY, one row per day
+    docs/states.js       every state day by day, and docs/week.js, the Nowcast a week ago (pipeline/state_days.py)
     pipeline/history.json
     pipeline/cache/      raw responses from the last run
     pipeline/log/        a fuller record of every day, kept for later research (pipeline/daily_log.py)
@@ -50,6 +51,7 @@ import civiqs  # noqa: E402
 import candidates  # noqa: E402
 import daily_log  # noqa: E402
 import economy  # noqa: E402
+import state_days  # noqa: E402
 
 
 def refresh_civiqs_state_approval(csv_path, cache_path, offline=False, fixture=None):
@@ -367,6 +369,10 @@ def late_put_in(cfg, results, today, log_dir=None):
         print("Daily record: " + (" ".join(noted) if noted else "nothing changed since the last run"))
     except Exception as e:  # noqa: BLE001
         print(f"WARNING: the daily record was not written ({e})")
+    try:
+        print("State pages: " + state_days.write(log_dir or daily_log.LOG_DIR))
+    except Exception as e:  # noqa: BLE001
+        print(f"WARNING: the states' day-by-day files were not written ({e})")
     print(f"The posted 2028 forecast was redone with the published forecasts now in ({', '.join(sorted(published)) or 'none'}): "
           f"Dem win {res['pDemWin']:.1%}, Dem popular {res['demPopular']:.2f}%")
     return True
@@ -1307,8 +1313,8 @@ def main():
         f.write("window.NOWCAST_HISTORY = " + json.dumps(hist) + ";\n")
 
     # A fuller record of the day, kept for later research: the whole Nowcast, a row of headline numbers, a row for
-    # every state, and what changed since the last run in plain words (pipeline/daily_log.py). Nothing on the site
-    # reads it, and a problem writing it never stops the run.
+    # every state, and what changed since the last run in plain words (pipeline/daily_log.py). The site reads none of
+    # it itself; the states' day-by-day files are made from it below. A problem writing it never stops the run.
     # When an author's published forecast has been put in, the site's own runs of the two models are still
     # computed (out["own"]) and recorded here, marked "site run", so the two can be compared after the election.
     if not fx or args.log_dir:
@@ -1318,6 +1324,13 @@ def main():
             print("Daily record: " + (" ".join(noted) if noted else "nothing changed since the last run"))
         except Exception as e:  # noqa: BLE001
             print(f"WARNING: the daily record was not written ({e})")
+    # Each state day by day, and the Nowcast of a week ago, for the states' analyses and "Since last week". If this
+    # fails, the site keeps the files it had.
+    if not fx:
+        try:
+            print("State pages: " + state_days.write(args.log_dir or daily_log.LOG_DIR))
+        except Exception as e:  # noqa: BLE001
+            print(f"WARNING: the states' day-by-day files were not written ({e})")
     # Every Nowcast that differs from the one before it is kept for good, each in a file of its own that is never
     # written again (docs/record/, pipeline/daily_log.py). The day's file in pipeline/log/days/ holds only the last.
     if not fx:

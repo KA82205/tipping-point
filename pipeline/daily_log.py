@@ -1,4 +1,5 @@
-"""A daily record of the Nowcast, kept for later research. Nothing on the site reads it.
+"""A daily record of the Nowcast, kept for later research. The site does not read it; the states' day-by-day files it does
+read (docs/states.js, docs/week.js) are made from daily.csv and states.csv by pipeline/state_days.py.
 
 Every run of pipeline/update.py that is not a test run writes here:
 
@@ -37,8 +38,9 @@ DATA_FILES = ["pipeline/state_approval.csv", "pipeline/adult_population.json", "
 
 FOLDER_NOTE = """# The daily record
 
-Kept for later research. Nothing on the site reads these files. The daily run writes them
-(`pipeline/daily_log.py`); do not edit them by hand.
+Kept for later research. The daily run writes them (`pipeline/daily_log.py`); do not edit them by hand. The site does
+not read them itself: the charts in each state's analysis and "Since last week" come from `daily.csv` and `states.csv`
+through `pipeline/state_days.py`.
 
 - `daily.csv`: one row a day. The Democrat's chance, the popular vote, the electoral count, each model on its
   own, and the inputs behind them. Opens in Excel.

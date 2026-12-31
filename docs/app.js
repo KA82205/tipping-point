@@ -268,7 +268,7 @@
     const segs = [...el.querySelectorAll('.seg')];
     // The state being read is also picked out among the names above the bar and in the list.
     const hot = a => [el.querySelector('.rail'), el._list].forEach(box => box.querySelectorAll('[data-a]').forEach(x => x.classList.toggle('hot', x.dataset.a === a)));
-    const rest = () => { readEl.innerHTML = base; hot(null); };
+    const rest = () => { readEl.innerHTML = base; hot(null); if (el._onRead) el._onRead(null); };
     const show = r => {
       const isTp = r === tp, name = byAbbr[r.abbr].name;
       readEl.innerHTML = stats(
@@ -276,6 +276,7 @@
         stat('Electoral votes', String(r.ev), 'of 538') +
         stat('Democrats reach', `<span class="d">${r.after}</span>`, `<span class="wide">electoral </span>${r.after === 1 ? 'vote' : 'votes'} with every state up to here`));
       hot(r.abbr);
+      if (el._onRead) el._onRead(el._touch ? r.abbr : null);
     };
     segs.forEach((s, i) => {
       const r = rows[i];
@@ -434,6 +435,9 @@
   const tiltOf = d => -Math.sign(d) * 5 * Math.pow(Math.min(1, Math.abs(d)), 0.6);
   function balance(el, items, label, pDem, pRep, onPick, more, touchPick, nat) {
     if (!el.firstChild) el.innerHTML = BALANCE;
+    // While a finger reads a state on the bar, the link under it opens that state.
+    const under = el.querySelector('.snake-more');
+    el.querySelector('.snake')._onRead = a => { if (under._a !== a) { under._a = a; under.innerHTML = a ? `<a href="#${slugOf(a)}">Full analysis of ${esc(said(a))}</a>` : more || ''; } };
     const whole = v => String(Math.round(100 * v));
     countTo(el.querySelector('[data-k="dem"]'), pDem, whole);
     countTo(el.querySelector('[data-k="rep"]'), pRep, whole);
@@ -441,7 +445,7 @@
     arm.dataset.tilt = tilt;   // the names above the beam need to know how far its ends rise
     snake(el.querySelector('.snake'), el.querySelector('.snake-read'), items, label, onPick, VERDICT[rateOf(pDem)], touchPick, nat);
     el.querySelector('.snake-key').innerHTML = snakeKey(items.some(i => i.col) ? 'rate' : 'share');
-    el.querySelector('.snake-more').innerHTML = more || '';
+    under._a = null; under.innerHTML = more || '';
     // Read aloud as one sentence, not as loose numbers and labels.
     const top = el.querySelector('.bal-top');
     top.setAttribute('role', 'img');
@@ -605,7 +609,8 @@
     const hb = document.getElementById('bal-home');
     if (N && !N.fixture_run) {
       const s = N.summary, M = N.models || {}, nD = Math.round(100 * s.pDemWin), nT = Math.round(100 * s.pTie), rep = (100 - nD - nT) / 100;
-      balance(hb, views.today[0], views.today[1], s.pDemWin, rep, () => { location.hash = 'nowcast'; }, '<a href="#nowcast">See every state</a>', undefined, s.demPopular);
+      balance(hb, views.today[0], views.today[1], s.pDemWin, rep, goState, `${stateMenu('Each state\'s analysis', 'Pick a state')}<a href="#nowcast">See every state on the map</a>`, undefined, s.demPopular);
+      sinceLastWeek(hb);
       ensemble(document.getElementById('ens-home'), { enns: M.enns || s, desart: M.desart || null, now: s });
       MODELS.forEach(([k]) => { const el = document.getElementById('odds-' + k); if (el && M[k]) el.textContent = Math.round(100 * M[k].pDemWin); });
       document.getElementById('hero-date').textContent = window.FORECAST ? `Published ${niceDate(window.FORECAST.published)}. ${PUB.enns && PUB.desart ? 'Final: it does not change.' : 'It changes only if an author\'s forecast that is not out yet is published.'}` : `Updated ${niceDate(N.generated_at)}. Not the forecast, which is due August 6, 2028.`;
@@ -621,7 +626,7 @@
     // than by rating; every state on the map is on the Nowcast page. Before the first daily run, the 2024 forecast.
     const live = N && !N.fixture_run;
     const line = live ? [N.states.map(s => ({ abbr: s.abbr, ev: s.ev, share: s.demShare })), views.today[1]] : views.fc;
-    snake(document.getElementById('snake-home'), document.getElementById('snake-home-read'), line[0], line[1], undefined, undefined, undefined, live ? N.summary.demPopular : NAT.pub.fc);
+    snake(document.getElementById('snake-home'), document.getElementById('snake-home-read'), line[0], line[1], live ? goState : undefined, undefined, undefined, live ? N.summary.demPopular : NAT.pub.fc);
     document.getElementById('snake-home-key').innerHTML = snakeKey('share');
     if (!live) {
       document.getElementById('lede-tp').textContent = 'The balance above lines every state up from most Democratic to most Republican, sized by electoral votes. The state that carries a candidate past 270 is the tipping point. Here is the same line-up for the 2024 forecast, shaded by each state\'s share of the vote.';
@@ -903,12 +908,7 @@
     const evPoint = s.states.filter(x => x.demShare > 50).reduce((a, x) => a + x.ev, 0);
     const items = s.states.map(x => ({ abbr: x.abbr, ev: x.ev, share: x.demShare, toss: x.rating === 'TOSS', col: RATE_COLOR[x.rating] }));
     const tp = tippingOf(items).tp;
-    const toMap = a => {
-      setLayer28('tracker');
-      if (pinned28 !== a) pick28(a, true);
-      document.getElementById('map-2028').scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
-    };
-    balance(document.getElementById('bal-28'), items, window.FORECAST ? '2028 forecast' : '2028 Nowcast', s.pDemWin, rep, toMap, '', true, s.demPopular);
+    balance(document.getElementById('bal-28'), items, window.FORECAST ? '2028 forecast' : '2028 Nowcast', s.pDemWin, rep, goState, '', false, s.demPopular);
     ensemble(document.getElementById('ens-28'), { enns: s.enns || s, desart: s.desart, now: s });
     setGlow(s.pDemWin, rep);
     waffle(document.getElementById('waffle-28'), s.pDemWin, s.pTie);
@@ -923,7 +923,7 @@
       [`${evPoint}`, 'Democratic electoral votes, each state to the candidate ahead in it'],
       [esc(byAbbr[tp.abbr].name.replace(' District', '')), `Tipping-point state, ${fmt(tp.share)} Democratic`],
     ].map(([v, l]) => `<div><span class="v">${v}</span><span class="l">${l}</span></div>`).join('');
-    board(document.getElementById('board-28'), s.states, toMap);
+    board(document.getElementById('board-28'), s.states, goState);
     histogram(document.getElementById('hist-2028'), s.evHistogram);
     renderModels();
     if (map28 && layer28 !== 'official') map28.recolor(fill28, sub28);
@@ -1236,7 +1236,8 @@
         </dl>
         <div class="strip">${strip({ f: cur.demPopular })}</div>
         ${cur.desart ? modelTable([['State-level approval and fundamentals', cur.enns.demPopular, cur.enns.pDemWin], ['Long-range model', cur.desart.demPopular, cur.desart.pDemWin], ['Nowcast', cur.demPopular, cur.pDemWin, 'avg']], 'the election') : ''}
-        <p class="hint">Hover or tap a state for its numbers.</p>`;
+        <p class="hint">Pick a state for its numbers and its full analysis.</p>
+        ${stateMenu('Each state\'s analysis', 'Pick a state')}`;
       return;
     }
     const r = byAbbr[a], base = N.scenario.states.find(x => x.abbr === a);
@@ -1251,7 +1252,8 @@
       <div class="strip">${strip({ f: s.demShare, a: r.share })}</div>
       <div class="strip-legend"><span><i class="f"></i>Nowcast</span><span><i class="a"></i>2024 result</span></div>
       ${s.desart != null ? modelTable([['State-level approval and fundamentals', s.enns, s.ennsP], ['Long-range model', s.desart, s.desartP], ['Nowcast', s.demShare, s.pDem, 'avg']], 'the state') : ''}
-      ${homeLagHint(a, s)}`;
+      ${homeLagHint(a, s)}
+      <a class="btn" href="#${slugOf(a)}">Full analysis of ${esc(said(a))}</a>`;
   }
   // Both models take back part of the last nominee's home-state boost. Said only of a half that is still the
   // site's own run: a published forecast carries its authors' own handling of it.
@@ -1276,7 +1278,13 @@
     pinned28 = a === pinned28 ? null : a; map28.mark(pinned28); insp28(pinned28);
   }
 
-  const draw28 = () => drawUS(document.getElementById('map-2028'), { fill: fill28, sub: sub28, selected: pinned28, onPick: pick28, onHover: a => { insp28(a || pinned28); map28.mark(a || pinned28); } });
+  // A click opens the state's analysis. By touch there is no pointing first, so a tap shows the state in the panel, which
+  // has the link; the keyboard's Enter opens it.
+  let ptr28 = '';
+  document.getElementById('map-2028').addEventListener('pointerdown', e => { ptr28 = e.pointerType; }, true);
+  document.getElementById('map-2028').addEventListener('keydown', () => { ptr28 = ''; }, true);
+  const open28 = a => { if (ptr28 === 'touch' || ptr28 === 'pen') pick28(a); else goState(a); };
+  const draw28 = () => drawUS(document.getElementById('map-2028'), { fill: fill28, sub: sub28, selected: pinned28, onPick: open28, onHover: a => { insp28(a || pinned28); map28.mark(a || pinned28); } });
 
   // Map layers. "Forecast" shows a countdown, not a map, until August 6, 2028.
   function setLayer28(l) {
@@ -1367,7 +1375,7 @@
       <svg class="usmap" id="map-fc" role="img" aria-label="Forecast map by rating"></svg>`;
     const by = Object.fromEntries(R.states.map(s => [s.abbr, s]));
     mapFc = () => drawUS(document.getElementById('map-fc'), { fill: a => by[a] ? RATE_COLOR[rateOf(by[a].pDem)] : greyColor(), sub: a => by[a] ? chance(by[a].pDem) : '',
-      selected: null, onPick: () => {}, onHover: () => {} });
+      selected: null, onPick: goState, onHover: () => {} });
     mapFc();
   }
 
@@ -1489,6 +1497,320 @@
     schedule();
   }
 
+  // ================= EACH STATE =================
+  // One state's analysis, opened from the map, the list of ratings, the bar or the state menu. It belongs to the Nowcast
+  // tab and has an address of its own, like #pennsylvania. The odds are the daily run's; docs/breakdown.js takes the
+  // number apart and counts the simulated elections; the day-by-day lines come from docs/states.js, read when needed.
+  const UNITS = R.map(r => r.abbr).sort((a, b) => byAbbr[a].name.localeCompare(byAbbr[b].name));
+  const slugOf = a => byAbbr[a].name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const BY_SLUG = Object.fromEntries(UNITS.flatMap(a => [[slugOf(a), a], [a.toLowerCase(), a], [dname(a).toLowerCase(), a]]));
+  const goState = a => { location.hash = slugOf(a); };
+  // A name as it goes in a sentence: "Maine's 2nd District", "the District of Columbia".
+  const said = a => a === 'DC' ? 'the District of Columbia' : byAbbr[a].name.replace(/^(\w+) (\d\w\w) District$/, '$1\'s $2 District');
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  const inHundred = (p, words) => p > 0.995 ? (words ? 'more than 99' : '&gt;99') : p < 0.005 ? (words ? 'fewer than 1' : '&lt;1') : String(Math.round(100 * p));
+  const evWord = n => `${n} electoral vote${n === 1 ? '' : 's'}`;
+  // Figures from the daily record are kept to two decimals (chances to four), so 51.551 is there as 51.55. Rounded to one
+  // decimal both must come out alike, and a change is the gap between the two figures as printed.
+  const one = v => Math.round(v * 10 + 1e-6) / 10, change1 = (a, b) => Math.round(10 * (one(b) - one(a))) / 10;
+  const inTen = p => one(100 * p).toFixed(1);
+
+  const stateMenu = (label, first) => `<label class="st-menu"><span>${label}</span><select data-state-menu>${first ? `<option value="">${first}</option>` : ''}${UNITS.map(a => `<option value="${slugOf(a)}">${esc(byAbbr[a].name)}</option>`).join('')}</select></label>`;
+  // Choosing a state opens it. With the menu closed, the arrow keys run through the list one state at a time and each step
+  // counts as a choice; outside a state's own page those wait for the Enter key.
+  document.addEventListener('keydown', e => {
+    const m = e.target.closest && e.target.closest('[data-state-menu]');
+    if (!m) return;
+    m._key = performance.now();
+    if (e.key === 'Enter' && m.value && BY_SLUG[m.value] !== shownState) { e.preventDefault(); location.hash = m.value; }
+  });
+  document.addEventListener('change', e => {
+    const m = e.target.closest && e.target.closest('[data-state-menu]');
+    if (!m || !m.value) return;
+    if (!m.closest('#view-state') && performance.now() - (m._key || 0) < 60) return;
+    location.hash = m.value;
+  });
+
+  let shownState = null, trials = null, stateDays = null;
+  // The nominees and running mates known so far, as the Nowcast's own runs take them.
+  const picksNow = () => pk(Object.fromEntries(Object.keys(ROLES).map(r => [r, readPick(r)])));
+  // One run of 10,500 simulated elections kept draw by draw, made once, the first time a state is opened.
+  const theTrials = () => { if (!trials) { trials = window.TP.run(N, picksNow(), { n: 1500, parts: false, keep: 10500 }); trials.count = window.BREAKDOWN.count(trials); } return trials; };
+  // The day-by-day file, read once.
+  const theDays = () => stateDays || (stateDays = new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = `states.js?v=${encodeURIComponent(N.generated_at)}`; s.onload = () => window.STATE_DAYS ? ok(window.STATE_DAYS) : s.onerror(); s.onerror = () => { stateDays = null; no(); };
+    document.head.appendChild(s);
+  }));
+
+  // Where each part of the number comes from, in a reader's words. x: BREAKDOWN.explain's answer.
+  function partWords(p, x) {
+    const S = N.scenario, whole = x.whole, its = whole !== x.abbr ? `${byAbbr[whole].name}'s` : 'Its', there = whole !== x.abbr ? `in ${byAbbr[whole].name}` : 'here';
+    if (p.k === 'approval') return [`Trump's approval ${there}`, `${fmt(p.value)} in the model. ${p.value < S.constant ? `Anything under ${S.constant}% helps the Democrat.` : `Anything over ${S.constant}% helps the Republican.`}`];
+    if (p.k === 'economy') {
+      const rate = Math.abs(p.value).toFixed(2), grows = p.value >= 0;
+      const pace = rate === '0.00' ? 'barely changing' : `${grows ? 'growing' : 'shrinking'} about ${rate}% a month, recent months counting most`;
+      return [`${its} economy`, `${whole === 'DC' ? `Maryland's and Virginia's, averaged: ${pace}` : cap(pace)}. ${grows ? 'Growth helps' : 'That hurts'} the president's party.`];
+    }
+    if (p.k === 'polls') return ['National polls', `Democrats average ${fmt(p.value)} in head-to-head polls. Over 50% helps them, by the same amount in every state.`];
+    if (p.k === 'published-desart' || p.k === 'published-enns') { const k = p.k.slice(10); return [`The forecast ${pubShort(k)} published`, `Out on ${pubDay(k)}, with ${said(whole)} at ${fmt(p.value)}. It takes the place of the site's own run of that model.`]; }
+    // Home states: last time's taken back, this time's counted.
+    const out = [], L = S.homeLag;
+    if (whole === L.rep) out.push('Trump\'s home-state boost from 2024 is taken back.');
+    if (whole === L.dem) out.push('Harris\'s home-state boost from 2024 is taken back.');
+    [['D', 'dem', 'Democrats'], ['R', 'rep', 'Republicans']].forEach(([pt, side, them]) => {
+      const nominee = official(side + '-p'), mate = official(side + '-vp');
+      if (nominee && nominee.state === whole) out.push(`${esc(nominee.name)}, the ${pt === 'D' ? 'Democratic' : 'Republican'} nominee, is from here.`);
+      if (mate && mate.state === whole) out.push(`${esc(mate.name)}, on the ${pt === 'D' ? 'Democratic' : 'Republican'} ticket, is from here.`);
+      if (nominee) return;
+      const from = S.candidates.filter(c => c.party === pt && c.state === whole && c.primary > 0).sort((a, b) => b.primary - a.primary).slice(0, 2).map(c => pollName(c.name));
+      if (from.length) out.push(`${esc(inWords(from))} ${from.length > 1 ? 'are' : 'is'} from here and could be the nominee, so part of a home-state boost counts for ${them}.`);
+    });
+    return ['Home states', out.join(' ') || 'Candidates\' home states.'];
+  }
+
+  // What would bring the state to 50-50, with everything else as it is. Only levels polls have really been near are named.
+  function tipWords(a, x) {
+    const S = N.scenario, name = said(a), there = x.whole !== a ? `in ${byAbbr[x.whole].name}` : 'here', gap = Math.abs(50 - x.total);
+    const near = { approval: v => v >= 20 && v <= 60, polls: v => v >= 43 && v <= 57 };
+    const say = l => `${l.k === 'approval' ? `Trump's approval ${there}` : 'Democrats\' average in national polls'} ${l.need > l.now ? 'rose' : 'fell'} from ${fmt(l.now)} to about <b>${fmt(l.need)}</b>`;
+    const can = x.levers.filter(l => near[l.k](l.need));
+    if (can.length) return `<p>${cap(name)} would be a coin flip if ${can.map(say).join(', or if ')}. That is with everything else as it is today.</p>`;
+    if (!x.levers.length) return '';
+    const ap = x.levers.find(l => l.k === 'approval'), po = x.levers.find(l => l.k === 'polls');
+    const moves = ap && po ? `Even a 10-point swing in Trump's approval would move it only <b>${ap.perTen.toFixed(1)} points</b>, and one in the national polls only <b>${po.perTen.toFixed(1)}</b>`
+      : ap ? `Even a 10-point swing in Trump's approval would move it only <b>${ap.perTen.toFixed(1)} points</b>` : `Even a 10-point swing in the national polls would move it only <b>${po.perTen.toFixed(1)} points</b>`;
+    return `<p>Nothing within reach today. The expected vote is <b>${gap.toFixed(1)} points</b> from even. ${moves}.</p>`;
+  }
+
+  // What winning the state goes with, counted over the simulated elections.
+  function meansWords(a) {
+    const t = theTrials(), c = t.count[a], name = said(a);
+    const line = (who, cls, share, p) => share < 0.01
+      ? `<li class="none"><span>The ${who} wins ${name} in fewer than 1 in 100 simulations, so there is too little to count.</span></li>`
+      : `<li><span>When the ${who} wins ${name}</span><span class="odds"><b class="${cls === 'D' ? 'd-ink' : 'r-ink'}">${inHundred(p)}</b> in 100 to win the election</span><i class="bar" aria-hidden="true"><i class="${cls}" style="width:${(100 * p).toFixed(1)}%"></i></i></li>`;
+    const order = Object.values(t.count).map(v => v.decides).sort((x, y) => y - x), rank = order.indexOf(c.decides) + 1, d = Math.round(100 * c.decides);
+    const ord = ['', 'more than any other state', 'the 2nd most of any state', 'the 3rd most of any state', 'the 4th most of any state', 'the 5th most of any state'][rank] || '';
+    return `<ul class="st-means">${line('Democrat', 'D', c.dem, c.demWinsWithIt)}${line('Republican', 'R', 1 - c.dem, c.repWinsWithIt)}</ul>
+      <p class="small">${d >= 1 ? `It decides the election in <b>${d} of 100</b> simulations${ord ? `, ${ord}` : ''}. The state that decides it is the one that takes the winner past 270.` : 'It almost never decides the election: some closer state takes the winner past 270 instead.'}</p>`;
+  }
+
+  // The state day by day: the Nowcast's expected vote and each model's own, with 50% marked.
+  function stateChart(el, readEl, a, D) {
+    const s = D.states[a], rows = D.days.map((d, i) => ({ d, vote: s.vote[i], chance: s.chance[i], approval: s.approval[i], long: s.long[i] })).filter(r => r.vote != null);
+    if (rows.length < 2) return false;
+    // The newest day is the Nowcast on the page, in full; the record rounds it once already.
+    const own = N.states.find(q => q.abbr === a);
+    if (rows[rows.length - 1].d === N.as_of) Object.assign(rows[rows.length - 1], { vote: own.demShare, chance: own.pDem, approval: own.enns, long: own.desart });
+    const W = Math.max(220, el.clientWidth), small = W < 560, Ht = small ? 230 : 250, l = 40, r = small ? 116 : 172, tp = 14, b = 26;
+    const KEYS = [['vote', window.FORECAST ? 'Forecast' : 'Nowcast', '#f2a65e', 2.5, ''], ['approval', small ? 'Approval' : 'Approval model', '#c6d0e0', 1.5, ''], ['long', small ? 'Long-range' : 'Long-range model', '#8b99b0', 1.5, '5 4']]
+      .filter(([k]) => rows.every(x => x[k] != null));
+    const vals = rows.flatMap(x => KEYS.map(([k]) => x[k]));
+    let lo = Math.min(...vals) - 0.4, hi = Math.max(...vals) + 0.4;
+    if (lo > 50 && lo < 52.5) lo = 49.6; if (hi < 50 && hi > 47.5) hi = 50.4;
+    if (hi - lo < 4) { const m = (lo + hi) / 2; lo = m - 2; hi = m + 2; }
+    const step = hi - lo <= 7 ? 1 : hi - lo <= 14 ? 2 : 5;
+    const day = d => Date.parse(d + 'T12:00:00Z') / 864e5, d0 = day(rows[0].d), d1 = day(rows[rows.length - 1].d);
+    const x = d => l + (day(d) - d0) / Math.max(1, d1 - d0) * (W - l - r), y = v => tp + (1 - (v - lo) / (hi - lo)) * (Ht - tp - b);
+    const f = v => v.toFixed(1);
+    let o = '';
+    if (hi > 50) o += `<rect class="zone" x="${l}" y="${tp}" width="${W - l - r}" height="${f(Math.max(0, y(Math.max(50, lo)) - tp))}" fill="rgba(79,141,224,.07)"></rect>`;
+    if (lo < 50) o += `<rect class="zone" x="${l}" y="${f(y(Math.min(50, hi)))}" width="${W - l - r}" height="${f(Ht - b - y(Math.min(50, hi)))}" fill="rgba(222,106,95,.07)"></rect>`;
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) o += `<line x1="${l}" x2="${W - r}" y1="${f(y(v))}" y2="${f(y(v))}" stroke="${v === 50 ? '#7d8ca4' : '#1f2b3e'}"${v === 50 ? ' stroke-dasharray="3 3"' : ''}></line><text x="${l - 7}" y="${f(y(v) + 4)}" text-anchor="end"${v === 50 ? ' class="even"' : ''}>${v}%</text>`;
+    // Dates: the first day, then the first of each month where there is room.
+    let lastX = l + 26;
+    o += `<text x="${l}" y="${Ht - 7}">${shortDay(rows[0].d)}</text>`;
+    for (let m = new Date(rows[0].d.slice(0, 7) + '-15T12:00:00Z'), k = 0; k < 40; k++) {
+      m.setUTCMonth(m.getUTCMonth() + 1);
+      const iso = m.toISOString().slice(0, 7) + '-01';
+      if (day(iso) > d1) break;
+      const xx = x(iso), t = new Date(iso + 'T12:00:00').toLocaleDateString('en-US', iso.slice(5, 7) === '01' ? { month: 'short', year: 'numeric' } : { month: 'short' });
+      if (xx - lastX < 56 || xx > W - r - 62) continue;
+      o += `<text x="${f(xx)}" y="${Ht - 7}" text-anchor="middle">${t}</text>`; lastX = xx;
+    }
+    o += `<text x="${W - r}" y="${Ht - 7}" text-anchor="end">${shortDay(rows[rows.length - 1].d)}</text>`;
+    const methods = METHOD_CHANGES.filter(([d]) => d > rows[0].d && d <= rows[rows.length - 1].d);
+    methods.forEach(([d, short]) => { const xx = x(d); o += `<path d="M${f(xx)} ${f(Ht - b - 6)}l5 6l-5 6l-5 -6z" fill="#94a1b5" stroke="#0b1220"><title>Change of method, ${niceDate(d)}: ${short}</title></path>`; });
+    const last = rows[rows.length - 1], ends = KEYS.map(([k], i) => ({ i, y: y(last[k]) })).sort((p, q) => p.y - q.y), at = spread(ends.map(e => e.y), ends.map(() => 16), tp, Ht - b);
+    [...KEYS].reverse().forEach(([k, , color, w, dash]) => { o += `<polyline points="${rows.map(q => `${f(x(q.d))},${f(y(q[k]))}`).join(' ')}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ''}></polyline>`; });
+    ends.forEach((e, j) => { const [k, name, color, w] = KEYS[e.i]; o += `<circle cx="${f(x(last.d))}" cy="${f(e.y)}" r="${w > 2 ? 4 : 2.5}" fill="${color}"></circle><text class="end${w > 2 ? ' main' : ''}" x="${f(x(last.d) + 10)}" y="${f(at[j] + 4)}" fill="${color}">${name} ${last[k].toFixed(1)}%</text>`; });
+    o += `<line class="guide" x1="0" x2="0" y1="${tp}" y2="${Ht - b}" stroke="#5d6a7e" visibility="hidden"></line><rect class="hit" x="${l}" y="${tp}" width="${W - l - r}" height="${Ht - tp - b}" fill="transparent"></rect>`;
+    el.innerHTML = `<svg width="${W}" height="${Ht}" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="${esc(cap(said(a)))}, expected Democratic vote day by day from ${niceDate(rows[0].d)} to ${niceDate(last.d)}: ${fmt(rows[0].vote)} to ${fmt(last.vote)}">${o}</svg>`;
+    const guide = el.querySelector('.guide'), hit = el.querySelector('.hit');
+    const read = q => { readEl.textContent = `${niceDate(q.d)}: ${fmt(q.vote)} Democratic, ${inHundred(q.chance, true)} in 100 for the Democrat`; };
+    const move = ev => { const px = ev.clientX - el.querySelector('svg').getBoundingClientRect().left; let best = rows[0]; rows.forEach(q => { if (Math.abs(x(q.d) - px) < Math.abs(x(best.d) - px)) best = q; }); guide.setAttribute('x1', x(best.d)); guide.setAttribute('x2', x(best.d)); guide.setAttribute('visibility', 'visible'); read(best); };
+    hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => { guide.setAttribute('visibility', 'hidden'); read(last); });
+    read(last);
+    return methods;
+  }
+
+  // The method's back-tests for this state: what it would have said before each election since 2008, and what happened.
+  function pastTable(w) {
+    const rows = YEARS24.map(y => { const s = ARCH[y].states[w]; return s && s.bt ? { y, fc: s.bt.fc, res: s.share } : null; }).filter(Boolean);
+    if (!rows.length) return '';
+    const right = rows.filter(q => (q.fc > 50) === (q.res > 50)).length, miss = rows.reduce((t, q) => t + Math.abs(q.fc - q.res), 0) / rows.length;
+    const all = YEARS24.flatMap(y => Object.entries(ARCH[y].states).filter(([k, s]) => k !== 'DC' && s.bt).map(([, s]) => Math.abs(s.bt.fc - s.share))), avg = all.reduce((t, v) => t + v, 0) / all.length;
+    const side = v => `<td class="num ${v > 50 ? 'd-ink' : 'r-ink'}">${fmt(v)}</td>`;
+    // The line runs 12 points either side of 50%, wider for a state that votes further from even than that.
+    const far = Math.max(12, ...rows.flatMap(q => [q.fc, q.res]).map(v => Math.abs(v - 50) + 3)), lo = 50 - far, hi = 50 + far;
+    return `<p>The method called ${esc(said(w))} right in <b>${right} of ${rows.length}</b> elections and missed its vote by <b>${miss.toFixed(1)} points</b> on average. Across all states the average miss is ${avg.toFixed(1)}.</p>
+      <div class="dt-wrap"><table class="dt"><thead><tr><th>Election</th><th class="st-line"><span class="strip-legend"><span><i class="f"></i>It said</span><span><i class="a"></i>Result</span></span></th><th class="num">It said</th><th class="num">Result</th><th class="num">Miss</th><th>Right?</th></tr></thead><tbody>${rows.map(q => `<tr><td>${q.y}</td><td class="st-line"><div class="strip">${strip({ f: q.fc, a: q.res }, lo, hi)}</div></td>${side(q.fc)}${side(q.res)}<td class="num">${Math.abs(q.fc - q.res).toFixed(1)} ${q.fc > q.res ? 'too high' : 'too low'}</td><td>${(q.fc > 50) === (q.res > 50) ? 'Yes' : '<b class="a-ink">No</b>'}</td></tr>`).join('')}</tbody></table></div>
+      <p class="small">Democratic share of the two-party vote. Each is a back-test: what the method would have said at the time. <a href="#archive">Every state, in the Archive</a></p>`;
+  }
+
+  function renderState(a) {
+    shownState = a;
+    const body = document.getElementById('st-body'), menu = document.getElementById('st-menu');
+    if (!menu.firstChild) menu.innerHTML = stateMenu('Another state');
+    menu.querySelector('select').value = slugOf(a);
+    const s = N && N.states.find(x => x.abbr === a);
+    if (!s || !window.BREAKDOWN) { body.innerHTML = `<h1>${esc(byAbbr[a].name)}</h1><p class="lede">${s ? 'Part of this page did not load. Reload it to try again.' : 'This fills in after the first daily data run.'}</p>`; return; }
+    const F = window.FORECAST, r = byAbbr[a], name = said(a), x = window.BREAKDOWN.explain(N, a, picksNow()), W = weekAgo(), was = W && W.states[a];
+    const rating = rateOf(s.pDem), verdict = cap(VERDICT[rating].replace(/^a /, '')), vc = rating === 'TOSS' ? 't' : rating[1] === 'D' ? 'd' : 'r';
+    const tp = tippingOf(N.states.map(q => ({ abbr: q.abbr, ev: q.ev, share: q.demShare }))).tp.abbr === a;
+    const close = [...N.states].sort((p, q) => Math.abs(p.pDem - .5) - Math.abs(q.pDem - .5)).findIndex(q => q.abbr === a) + 1;
+    const nth = n => n === 1 ? 'the closest race on the map' : `the ${n}${n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'} closest race on the map`;
+    const now = F ? '' : ' today', fav = s.pDem > 0.5 ? 'Democrat' : 'Republican';
+    const lede = tp ? `The tipping point${now}: line the states up and this is the one that takes the winner past 270.${close <= 5 ? ` It is also ${nth(close)}.` : ''}`
+      : close <= 10 ? `${cap(nth(close))}${now}.` : rating[0] === 'S' ? `Not in doubt${now}: the ${fav} wins it in almost every simulation.` : `The ${fav} is the clear favorite here${now}.`;
+    const kids = DISTRICTS.filter(k => k.slice(0, 2) === a && k !== a), ev = x.whole !== a
+      ? `1 electoral vote. ${byAbbr[x.whole].name} gives one to the winner of each district and 2 to the <a href="#${slugOf(x.whole)}">statewide winner</a>.`
+      : `${evWord(s.ev)}${kids.length ? ` for the statewide winner, and one for each district: ${kids.map(k => `<a href="#${slugOf(k)}">${dname(k)}</a>`).join(', ')}` : ''}.`;
+    const nD = Math.round(100 * s.pDem), diff = Math.round(10 * (s.demShare.toFixed(1) - r.share.toFixed(1))) / 10;
+    const stat = (k, v, sub) => `<div class="sr-stat"><dt>${k}</dt><dd class="sr-val">${v}</dd><dd class="sr-sub">${sub}</dd></div>`;
+    const side = v => v > 50 ? 'd' : 'r';
+    // A week ago, for whoever is ahead now.
+    const week = was ? (() => {
+      const d = change1(100 * was[1], 100 * s.pDem), lead = p => (s.pDem > 0.5 ? one(100 * p) : 100 - one(100 * p)).toFixed(1), sure = p => Math.max(p, 1 - p) > 0.995;
+      const edge = sure(was[1]) && sure(s.pDem), still = edge || d === 0, day = `<span class="nw">${shortDay(W.date)}</span>`;
+      return stat('Since last week', still ? 'No change' : `<span class="${d > 0 ? 'd' : 'r'}">${d > 0 ? 'D' : 'R'} +${Math.abs(d).toFixed(1)}</span>`,
+        edge ? `More than 99 in 100 for the ${fav}, as on ${day}` : still ? `${lead(s.pDem)} in 100 for the ${fav}, as on ${day}` : `The ${fav} went from ${lead(was[1])} to ${lead(s.pDem)} in 100 since ${day}`);
+    })() : '';
+    // The figures as printed add up to the total. A home-state effect too small to print goes in with the starting point.
+    let parts = x.parts, start = x.start;
+    const tiny = parts.find(p => p.k === 'home' && Math.abs(p.effect) < 0.05);
+    if (tiny) { parts = parts.filter(p => p !== tiny); start += tiny.effect; }
+    const shown = parts.length ? window.BREAKDOWN.tenths(x.total, [start, ...parts.map(p => p.effect)]) : [], most = Math.max(2, ...shown.slice(1).map(Math.abs));
+    const lean = r.share - natActual;
+    const why = parts.length ? `<ul class="why">
+        <li class="start"><div><b>Starting point</b><span>Mostly how it voted in 2024: ${Math.abs(lean) < 0.5 ? 'almost exactly like the country' : `${Math.abs(lean).toFixed(1)} points more ${lean > 0 ? 'Democratic' : 'Republican'} than the country`}. With everything below at neutral, it would be here.</span></div><i class="tug" aria-hidden="true"></i><b class="n">${fmt(shown[0])}</b></li>
+        ${parts.map((p, i) => { const v = shown[i + 1], [t, words] = partWords(p, x), w = Math.abs(v) / most * 50; return `<li><div><b>${t}</b><span>${words}</span></div><i class="tug" aria-hidden="true"><i class="${v >= 0 ? 'D' : 'R'}" style="${v >= 0 ? 'left' : 'right'}:50%;width:${w.toFixed(1)}%"></i></i><b class="n ${v > 0 ? 'd-ink' : v < 0 ? 'r-ink' : ''}">${v === 0 ? '0.0' : `${v > 0 ? 'D' : 'R'} +${Math.abs(v).toFixed(1)}`}</b></li>`; }).join('')}
+        <li class="sum"><div><b>Expected Democratic vote</b></div><i class="tug" aria-hidden="true"></i><b class="n">${fmt(x.total)}</b></li>
+      </ul>` : '';
+    const half = k => PUB[k] ? `the forecast ${pubShort(k)} published` : k === 'enns' ? 'the approval and fundamentals model on its own' : 'the long-range model on its own';
+    const halves = s.desart != null ? `${cap(half('enns'))} puts it at ${fmt(s.enns)}, ${half('desart')} at ${fmt(s.desart)}. ${F ? 'The forecast' : 'The Nowcast'} is halfway between.`
+      : `${F ? 'The forecast' : 'Today\'s Nowcast'} is ${PUB.enns ? half('enns') : 'the approval and fundamentals model on its own'}, because no head-to-head polls are available for the long-range model.`;
+    const line = N.states.filter(q => q.ev > 0).sort((p, q) => q.demShare - p.demShare), at = line.findIndex(q => q.abbr === a), from = Math.max(0, Math.min(at - 2, line.length - 5));
+    const near = line.slice(from, from + 5).filter(q => q.abbr !== a);
+    const tip = !F && x.levers.length ? tipWords(a, x) : '', past = pastTable(x.whole);
+
+    body.innerHTML = `<div class="st-title"><div class="stack"><h1>${esc(cap(name).replace(/^The /, ''))}</h1><p class="lede">${lede}</p><p class="small">${ev}</p></div>
+        <svg class="st-shape" preserveAspectRatio="xMaxYMid meet" aria-hidden="true"><path d="${SHAPES[x.whole] ? SHAPES[x.whole].d : ''}" fill="${RATE_COLOR[rating]}"></path></svg></div>
+      <div class="balance-card st-card">
+        <div class="bc-head"><span class="sr-verdict ${vc}">${verdict}</span><span class="small">${F ? `Final forecast, published ${niceDate(F.published)}` : `Updated ${niceDate(N.generated_at)}`}</span></div>
+        <div class="bal-top" role="img" aria-label="${esc(cap(name))}: ${inHundred(s.pDem, true)} in 100 for the Democrat"><div class="side d"><span class="big">${inHundred(s.pDem)}</span> <span class="l">in 100 <b>Democrat wins</b></span></div><div class="side r"><span class="l">in 100 <b>Republican wins</b></span> <span class="big">${s.pDem > 0.995 ? '&lt;1' : s.pDem < 0.005 ? '&gt;99' : 100 - nD}</span></div></div>
+        <span class="st-split" aria-hidden="true"><i style="width:${(100 * s.pDem).toFixed(1)}%"></i></span>
+        <dl class="sr-stats${week ? '' : ' two'}">${stat('Expected vote', `<span class="${side(s.demShare)}">${fmt(s.demShare)}</span>`, `Democratic, ${fmt(100 - s.demShare)} Republican<span id="st-range"></span>`)}${week}${stat('In 2024', `<span class="${side(r.share)}">${fmt(r.share)}</span>`, `Democratic. ${diff === 0 ? 'The same as now' : `Now ${Math.abs(diff).toFixed(1)} points ${diff > 0 ? 'higher' : 'lower'}`}`)}</dl>
+      </div>
+      <div class="st-grid">
+        <section class="st-box st-why" style="--beside:${tip ? 3 : 2}"><h2 class="h3">Why ${esc(name)} is at ${fmt(s.demShare)}</h2>${why}<p class="small">${halves}${why ? ' <a href="#method" data-goto="m-each-state-s-analysis">How this is worked out</a>' : ''}</p></section>
+        ${tip ? `<section class="st-box"><h2 class="h3">What would tip it</h2>${tip}</section>` : ''}
+        <section class="st-box" id="st-means"><h2 class="h3">What winning it means</h2><div class="st-wait"></div></section>
+        <section class="st-box st-near"><h2 class="h3">States in a similar spot</h2><div class="st-chips">${near.map(q => `<a href="#${slugOf(q.abbr)}"><i style="background:${RATE_COLOR[rateOf(q.pDem)]}"></i>${esc(byAbbr[q.abbr].name)} <span>${q.pDem > 0.5 ? 'D' : 'R'} ${inHundred(Math.max(q.pDem, 1 - q.pDem))}</span></a>`).join('')}</div></section>
+        <section class="st-box st-full" id="st-days"><div class="dc-head"><h2 class="h3">Day by day</h2><p class="small" id="st-read" aria-live="off"></p></div><div class="st-chart" id="st-chart"></div><p class="small" id="st-note"></p></section>
+        ${past ? `<section class="st-box st-full st-past"><h2 class="h3">How the method did here before</h2>${x.whole !== a ? `<p class="small">Counted for ${byAbbr[x.whole].name} as a whole.</p>` : ''}${past}</section>` : ''}
+      </div>`;
+
+    // The outline fills its box whatever the state's size on the map.
+    const svg = body.querySelector('.st-shape'), box = svg.firstElementChild.getBBox(), pad = Math.max(box.width, box.height) * 0.03;
+    svg.setAttribute('viewBox', `${box.x - pad} ${box.y - pad} ${box.width + 2 * pad} ${box.height + 2 * pad}`);
+    // The counting and the day-by-day file come after the page is on screen, unless the reader has moved on.
+    setTimeout(() => {
+      if (shownState !== a) return;
+      const [lo, hi] = window.BREAKDOWN.range(theTrials(), a);
+      document.getElementById('st-range').textContent = `. 9 in 10 simulations land between ${fmt(Math.max(0, lo))} and ${hi > 99.9 ? '100%' : fmt(hi)}`;
+      document.querySelector('#st-means .st-wait').outerHTML = meansWords(a);
+    }, 40);
+    theDays().then(D => { if (shownState === a) drawDays(a, D); }, () => { const el = document.getElementById('st-days'); if (el && shownState === a) el.hidden = true; });
+  }
+  function drawDays(a, D) {
+    const el = document.getElementById('st-chart');
+    if (!el || !el.clientWidth) return;
+    const methods = stateChart(el, document.getElementById('st-read'), a, D);
+    if (methods === false) { document.getElementById('st-days').hidden = true; return; }
+    document.getElementById('st-note').innerHTML = `Expected Democratic share of the two-party vote.${methods.map(([d]) => ` <span aria-hidden="true">◆</span> On ${shortDay(d)} the method changed, so part of that day's move is not the race. <a href="#nowcast" data-goto="trend-note">What changed</a>`).join('')}`;
+  }
+  let chartTimer = 0, chartW = 0;
+  window.addEventListener('resize', () => { clearTimeout(chartTimer); chartTimer = setTimeout(() => { if (shownState && window.STATE_DAYS && window.innerWidth !== chartW) { chartW = window.innerWidth; drawDays(shownState, window.STATE_DAYS); } }, 150); });
+
+  // ================= SINCE LAST WEEK =================
+  // The Nowcast as it stood at the end of the day a week before (docs/week.js, made from the daily record). Not once the
+  // forecast is final, and not when the days are missing and the last one on record is much older than a week.
+  function weekAgo() {
+    const W = window.WEEK_AGO;
+    return W && N && !N.fixture_run && !window.FORECAST && dayDiff(N.as_of, W.date) <= 10 ? W : null;
+  }
+  // On the Overview: today's Nowcast against that one, what came in between, and the states that moved most.
+  function sinceLastWeek(bal) {
+    const box = document.getElementById('since'), W = weekAgo(), old = bal.querySelector('.bal-week');
+    if (old) old.remove();
+    if (!W) { box.hidden = true; return; }
+    const s = N.summary, p1 = inTen, d = change1(100 * W.chance, 100 * s.pDemWin), size = Math.abs(d), who = d > 0 ? 'Democrat' : 'Republican', day = shortDay(W.date);
+    const same = (a, b) => one(a) === one(b), went = (a, b) => same(a, b) ? `is still ${fmt(one(b))}` : `went from ${fmt(one(a))} to ${fmt(one(b))}`;
+    const moves = N.states.filter(q => W.states[q.abbr] && q.ev > 0).map(q => ({ a: q.abbr, from: W.states[q.abbr][1], to: q.pDem, d: change1(100 * W.states[q.abbr][1], 100 * q.pDem), was: W.states[q.abbr][0], is: q.demShare })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const biggest = moves.length ? Math.abs(moves[0].d) : 0, quiet = size < 1 && biggest < 2;
+    const lead = quiet ? 'Almost nothing moved.' : size < 1 ? 'The race held steady, but some states moved.' : `${size < 3 ? 'A small move' : 'A clear move'} toward the ${who}.`;
+
+    const evs = list => tippingOf(list), then = evs(N.states.map(q => ({ abbr: q.abbr, ev: q.ev, share: W.states[q.abbr] ? W.states[q.abbr][0] : q.demShare }))).tp, now = evs(N.states.map(q => ({ abbr: q.abbr, ev: q.ev, share: q.demShare }))).tp;
+    const crossed = moves.filter(m => (m.was > 50) !== (m.is > 50));
+    const what = [`The Democrat's chance ${size < 0.05 ? `is still ${p1(s.pDemWin)}` : `went from ${p1(W.chance)} to ${p1(s.pDemWin)}`} in 100, and the expected Democratic vote ${went(W.vote, s.demPopular)}.`,
+      crossed.length ? `${esc(cap(inWords(crossed.map(m => said(m.a)))))} changed sides${W.electoral_votes === s.demEvPoint ? '' : `, which takes the Democrat's electoral votes from ${W.electoral_votes} to ${s.demEvPoint}`}.` : '',
+      then.abbr === now.abbr ? `${esc(cap(said(now.abbr)))} is still the tipping point.` : `The tipping point moved from ${esc(said(then.abbr))} to ${esc(said(now.abbr))}.`];
+    // Which model it came from, once there is something to explain: each half moves the average by half its own move.
+    if (size >= 1 && s.demPopular && N.models.enns && N.models.desart && W.approval_model.vote != null && W.long_range.vote != null) {
+      const e = Math.abs(N.models.enns.demPopular - W.approval_model.vote), l = Math.abs(N.models.desart.demPopular - W.long_range.vote), t = e + l;
+      if (t > 0.05 && Math.max(e, l) / t > 0.7) what.push(`Most of the move came from the ${e > l ? 'approval and fundamentals' : 'long-range'} model.`);
+    }
+
+    // What came in. A half that is an author's own published forecast has no inputs to report; the day it went in is said.
+    const why = [], plural = (n, w) => `${n} new ${w}${n === 1 ? '' : 's'}`, frozen = N.desart_final && N.desart_final.frozen;
+    [['desart', 'long_range'], ['enns', 'approval_model']].forEach(([k, col]) => { if (PUB[k] && W[col].from !== 'authors\' forecast') why.push(`${cap(pubName(k, true))} took the place of the site's own run of that model.`); });
+    const named = !W.tickets ? [] : [['dem', 'Democratic'], ['rep', 'Republican']].flatMap(([side, word]) => [['president', 'nominee'], ['vp', 'running mate']]
+      .map(([k, as]) => { const p = (N.tickets[side] || {})[k]; return p && p.name && p.name !== (W.tickets[side] || {})[k] ? `${p.name} as the ${word} ${as}` : null; }).filter(Boolean));
+    if (named.length) why.push(`Confirmed since then: ${esc(inWords(named))}.${PUB.desart && PUB.enns ? '' : ' That settles whose home states count and which head-to-head polls do.'}`);
+    if (frozen && N.desart_final.as_of > W.date && !PUB.desart) why.push('The long-range model\'s polls are now fixed: the ones conducted in October 2027.');
+    if (N.mode === 'official' && W.mode !== 'official' && !PUB.enns) why.push('The approval model now uses the paper\'s own window: polls conducted June 1 to July 30, 2028.');
+    const pollsNow = N.models && N.models.polls;
+    if (!PUB.desart && !frozen && !pollsNow !== (W.polls_average == null)) why.push(pollsNow ? 'There are head-to-head polls again, so the long-range model is back in the Nowcast.' : 'No head-to-head poll is recent enough to count any more, so the Nowcast is the approval and fundamentals model on its own for now.');
+    else if (!PUB.desart && !frozen && pollsNow) {
+      const n = N.h2h.polls.filter(q => q.added > W.date).length, a = W.polls_average, b = pollsNow.avg;
+      why.push(n ? `${cap(plural(n, 'head-to-head poll'))} came in, and Democrats' average ${went(a, b)}.` : same(a, b) ? 'No new head-to-head polls came in.' : `No new head-to-head polls came in${!named.length && pollsNow.n < W.polls ? ', but older ones dropped out' : ''}, and Democrats' average ${went(a, b)}.`);
+    }
+    if (!PUB.enns) {
+      const n = N.approval.polls.filter(q => q.added > W.date).length;
+      why.push(`Trump's approval in the model ${went(W.trump_approve, N.approval.approve)}${n ? ` after ${plural(n, 'approval poll')}` : ''}.`);
+      if (W.economy_through !== N.economy.through) why.push(`State economic figures for ${monthName(N.economy.through)} came in.`);
+      if (N.approval.state_data && N.approval.state_data.as_of !== W.state_approval_copy) why.push('The state-by-state approval figures were refreshed, which moves some states a little.');
+    }
+    METHOD_CHANGES.filter(([m]) => m > W.date && m <= N.as_of).forEach(([m, short]) => why.push(`The method changed on ${shortDay(m)}: ${short}. Part of the move is that, not the race.`));
+
+    box.innerHTML = `<h2>Since last week</h2>
+      <div class="week">
+        <div class="stack"><p class="week-lead">${lead}</p><p>${what.filter(Boolean).join(' ')}</p><p><b>What came in.</b> ${why.join(' ') || 'Nothing: both halves are the authors\' own published forecasts now, and those do not change.'}</p>
+          <p class="small">Compared with the end of ${day}. <a href="#data">Every poll and figure, on Latest data</a></p></div>
+        <div><h3>States that moved most</h3><ul class="dc-list">${moves.slice(0, 5).map(m => `<li><a href="#${slugOf(m.a)}">${esc(byAbbr[m.a].name)}</a><span class="wk">${p1(m.from)} to ${p1(m.to)}</span><b class="${m.d > 0 ? 'd-ink' : 'r-ink'}">${m.d > 0 ? 'D' : 'R'} +${Math.abs(m.d).toFixed(1)}</b></li>`).join('')}</ul>
+          <p class="small">The Democrat's chance of winning each, in 100.</p></div>
+      </div>`;
+    box.hidden = false;
+    const line = document.createElement('p');
+    line.className = 'bal-week';
+    line.innerHTML = `<b>Since last week:</b> ${quiet ? `almost nothing moved${size < 0.05 ? '' : ` (${p1(W.chance)} to ${p1(s.pDemWin)})`}` : size < 1 ? `steady (${p1(W.chance)} to ${p1(s.pDemWin)}), though some states moved` : `${size.toFixed(1)} toward the ${who} (${p1(W.chance)} to ${p1(s.pDemWin)})`}. <a href="#since" data-scroll="since">What changed</a>`;
+    bal.querySelector('.bal-top').insertAdjacentElement('afterend', line);
+  }
+  // A link to a part of the page it is on leaves the address bar to the pages.
+  document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-scroll]'); if (a) { e.preventDefault(); document.getElementById(a.dataset.scroll).scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' }); } });
+
   // Map style switch (state outlines or hexagons), shared by both maps.
   document.querySelectorAll('[data-mapmode]').forEach(x => x.setAttribute('aria-pressed', x.dataset.mapmode === mapMode));
   document.querySelectorAll('[data-mapmode]').forEach(b => b.addEventListener('click', () => {
@@ -1521,18 +1843,24 @@
   })();
 
   // ================= routing =================
-  const VIEWS = ['home', 'nowcast', 'models', 'data', 'archive', 'method'];
+  const VIEWS = ['home', 'nowcast', 'models', 'data', 'archive', 'method', 'state'];
   const done = {};
+  let onView = null;
+  const leftAt = {};   // how far down each page was when it was left, for coming back from a state
   function route() {
     let h = location.hash.replace('#', '');
     if (h === 'forecast-2028') h = 'nowcast';   // old address
     if (h === 'results-2024') h = 'archive';    // old address: the 2024 scorecard is the Archive's first page
-    const v = VIEWS.includes(h) ? h : 'home';
+    // A state has an address of its own (#pennsylvania, or #pa) and belongs to the Nowcast tab.
+    const st = BY_SLUG[h.toLowerCase()], v = st ? 'state' : VIEWS.includes(h) && h !== 'state' ? h : 'home', tab = st ? 'nowcast' : v, from = onView;
+    if (from) leftAt[from] = window.scrollY;
+    onView = v;
     VIEWS.forEach(n => document.getElementById('view-' + n).hidden = n !== v);
-    document.querySelectorAll('nav a').forEach(a => a.dataset.view === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-    const here = document.querySelector(`nav a[data-view="${v}"]`), name = here && v !== 'home' ? (here.querySelector('.nl') || here).textContent.trim() : '';
+    document.querySelectorAll('nav a').forEach(a => a.dataset.view === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    const here = document.querySelector(`nav a[data-view="${v}"]`), name = st ? cap(said(st)).replace(/^The /, '') : here && v !== 'home' ? (here.querySelector('.nl') || here).textContent.trim() : '';
     document.title = name ? `${name} | Tipping Point` : 'Tipping Point';
-    if (!done[v]) {
+    if (st) renderState(st); else shownState = null;
+    if (!st && !done[v]) {
       if (v === 'home') renderHome();
       if (v === 'archive') render2024();
       if (v === 'data') renderData();
@@ -1542,7 +1870,7 @@
       done[v] = true;
     }
     refit();   // a page that was hidden while the window changed size lays out its names now
-    window.scrollTo(0, 0);
+    window.scrollTo(0, from === 'state' && !st && !goTo ? leftAt[v] || 0 : 0);
     if (goTo) { const id = goTo; goTo = null; scrollToWhenReady(id); }
   }
   // A link can ask to land on one part of a page (data-goto). The page may still be drawing, so keep

@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261228b">
+<link rel="stylesheet" href="styles.css?v=20261230a">
 <!-- Visit counts (Umami: no cookies, nothing personal). Each tab is counted as a page, since the counter skips changes after "#" on its own. Opening a page with ?nocount stops counting this browser's visits; ?count starts it again. -->
 <script defer src="https://cloud.umami.is/script.js" data-website-id="4be075b2-958d-443d-b59a-8b27653af35e" data-domains="ka82205.github.io" data-do-not-track="true"></script>
 <script>try { if (/[?&]nocount\b/.test(location.search)) localStorage.setItem("umami.disabled", "1"); if (/[?&]count\b/.test(location.search)) localStorage.removeItem("umami.disabled"); } catch (e) {}
@@ -63,7 +63,7 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
       </div>
       <aside class="tippy" aria-label="Tippy's note">
         <img src="tippy-hello.svg" alt="" width="110" height="100">
-        <div><span class="who">Tippy's note</span><p>Hi, I'm Tippy, this site's cow. I'll pop up with short notes along the way. Point at a state on the bar for its numbers, or click the bar to open the Nowcast.</p></div>
+        <div><span class="who">Tippy's note</span><p>Hi, I'm Tippy, this site's cow. I'll pop up with short notes along the way. Pick any state on the bar to see why it leans the way it does.</p></div>
       </aside>
     </div>
     <div class="balance-card">
@@ -72,6 +72,8 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
     </div>
     <div class="ensemble" id="ens-home"></div>
   </section>
+
+  <section class="stack-lg" id="since" hidden></section>
 
   <section class="stack-lg">
     <h2>Track record</h2>
@@ -248,7 +250,7 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
       <div class="stack">
         <h2 class="h3">Where every state stands</h2>
         <div class="board" id="board-28"></div>
-        <p class="small">Solid means a party wins the state in more than 98 of 100 simulations, Likely more than 75, Lean more than 55. Pick a state to see it on the map.</p>
+        <p class="small">Solid means a party wins the state in more than 98 of 100 simulations, Likely more than 75, Lean more than 55. Pick a state for its full analysis.</p>
       </div>
       <div class="cols2">
         <div class="stack">
@@ -294,6 +296,14 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
         </div>
       </div>
     </div>
+  </section>
+</div>
+
+<!-- ================= EACH STATE: opened from the Nowcast tab, at an address of its own (#pennsylvania) ================= -->
+<div id="view-state" class="wrap" hidden>
+  <section class="st-page">
+    <div class="st-bar"><a class="st-back" href="#nowcast" data-goto="results-2028"><span aria-hidden="true">←</span> All states</a><span id="st-menu"></span></div>
+    <div id="st-body"></div>
   </section>
 </div>
 
@@ -697,6 +707,14 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
     </div>
   </section>
 
+  <section class="stack">
+    <h2>Each state's analysis</h2>
+    <p><b>Why a state is where it is.</b> Both models are sums, so a state's number comes apart exactly. Each input is measured from the level that favors neither party: Trump's approval at 43% (the approval model's own baseline), an economy that is not growing, national polls at 50-50, and no candidate's home state. What is left with every input at that level is where the state starts, which is mostly how it voted in 2024. Each model counts for half, so each effect is half of what it is in its own model. The parts add up to the state's number, to the tenth.</p>
+    <p><b>What would tip it.</b> How far one input would have to go, with everything else as it is, to bring the state's expected vote to 50%. An answer is given only when it is a level polls could really reach: approval from 20% to 60%, or a poll average from 43% to 57%.</p>
+    <p><b>What winning it means.</b> Counted over 10,500 simulated elections, run the same way as the Nowcast: of those where the Democrat carries the state, the share where the Democrat also wins the election, and the same for the Republican. States move together in the simulations, so winning one state is also a sign about the others. The state that decides an election is the one that takes the winner past 270, counting from the winner's safest state.</p>
+    <p><b>Since last week.</b> Today's Nowcast against the one at the end of the day a week before, from the site's own daily record.</p>
+  </section>
+
   <section class="cols2">
     <div>
       <h2 style="margin-bottom:14px">Data behind the Nowcast</h2>
@@ -806,9 +824,11 @@ addEventListener("hashchange", function () { setTimeout(function () { if (window
 <script src="data.js"></script>
 <script src="nowcast.js" onerror="void 0"></script>
 <script src="history.js" onerror="void 0"></script>
+<script src="week.js" onerror="void 0"></script>
 <script src="forecast.js" onerror="void 0"></script>
 <script src="engine.js?v=20261120a"></script>
 <script src="combine.js?v=20261120a"></script>
-<script src="app.js?v=20261228b"></script>
+<script src="breakdown.js?v=20261230a"></script>
+<script src="app.js?v=20261230a"></script>
 </body>
 </html>
