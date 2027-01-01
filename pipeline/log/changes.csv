@@ -73,3 +73,4 @@ time_utc,date,dem_win_before,dem_win_after,what_changed
 2026-12-29T22:24:05Z,2026-12-29,0.6169,0.6159,"State approval figures refreshed: Civiqs copy of December 28, 2026 (was December 25, 2026). Settings changed: approval.state_csv_as_of ""2026-12-25"" to ""2026-12-28""."
 2026-12-31T02:23:10Z,2026-12-30,0.6159,0.6159,Code changed: pipeline/update.py.
 2026-12-31T05:14:13Z,2026-12-31,0.6159,0.6161,Primary polling updated: JD Vance at 33.4% of his party's field (was 33.7%).
+2027-01-01T05:14:10Z,2027-01-01,0.6161,0.6288,"Head-to-head polls: Democrats average 51.9% in 41 matchups (was 51.6% in 47); out: Zogby Analytics Jul 4 (Kamala Harris v Marco Rubio), Zogby Analytics Jul 4 (Kamala Harris v JD Vance), Zogby Analytics Jul 4 (Gavin Newsom v Marco Rubio), Zogby Analytics Jul 4 (Gavin Newsom v JD Vance) and 2 more."
