@@ -334,5 +334,13 @@
 "dem_popular_vote": 51.3,
 "dem_electoral_votes": 308,
 "file": "2027-01-01T051410Z.json"
+},
+{
+"made": "2027-01-01T18:53:35Z",
+"date": "2027-01-01",
+"dem_win": 0.6287,
+"dem_popular_vote": 51.3,
+"dem_electoral_votes": 308,
+"file": "2027-01-01T185335Z.json"
 }
 ]
